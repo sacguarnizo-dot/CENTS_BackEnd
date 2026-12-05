@@ -22,6 +22,19 @@ class PresupuestoUpdate(BaseModel):
     descripcion: Optional[str] = Field(default=None, max_length=300)
 
 
+class AlertaPresupuestoOut(BaseModel):
+    nivel: str
+    categoria: str
+    gastado: float
+    limite: float
+    porcentaje: int
+    excedente: float
+    restante: float
+    titulo: str
+    mensaje: str
+    consejo: str
+
+
 class PresupuestoOut(BaseModel):
     id: int
     categoria: str
@@ -34,6 +47,7 @@ class PresupuestoOut(BaseModel):
     porcentaje: int
     estado: str
     color: List[float]
+    alerta_presupuesto: Optional[AlertaPresupuestoOut] = None
 
 
 class ResumenPresupuestosOut(BaseModel):

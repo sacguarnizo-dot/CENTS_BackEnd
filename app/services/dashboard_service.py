@@ -1,10 +1,87 @@
 """Servicio del dashboard principal (KPIs, donut por categoría, historial 6 meses y últimos movimientos)."""
 
+import random
 from collections import defaultdict
+from datetime import date
 from typing import List
 
 from app.core.utilidades import MESES_ABREV, fecha_orden, mes_de
 from app.models.entidades import EspacioFinanciero
+
+CONSEJOS_PROYECTO = [
+    {
+        "titulo": "Revisa tus presupuestos cada semana",
+        "descripcion": "Revisa tus gastos cada semana en Presupuestos para mantener tus límites por categoría. Pequeñas revisiones evitan excedentes a fin de mes.",
+        "icono": "lightbulb-on-outline",
+        "modulo": "Presupuestos",
+    },
+    {
+        "titulo": "Atiende las alertas al 85% del límite",
+        "descripcion": "Cuando una categoría pase a «Cerca del límite» (85%), pospón compras no urgentes hasta el próximo mes para no sobrepasar tu presupuesto.",
+        "icono": "alert-circle-outline",
+        "modulo": "Presupuestos",
+    },
+    {
+        "titulo": "Controla los gastos hormiga",
+        "descripcion": "Registra cafés, snacks y traslados cortos en Gastos usando el método Efectivo; identificar consumos pequeños mejora tu promedio diario.",
+        "icono": "magnify",
+        "modulo": "Gastos",
+    },
+    {
+        "titulo": "Equilibra Renta Fija y Renta Variable",
+        "descripcion": "Combina pólizas o certificados BCE de Renta Fija con ETFs o acciones de Renta Variable para proteger tu liquidez sin frenar tu crecimiento.",
+        "icono": "trending-up",
+        "modulo": "Inversiones",
+    },
+    {
+        "titulo": "Vigila comisiones en Renta Variable",
+        "descripcion": "En Inversiones de Renta Variable, compara el costo total frente a la comisión del broker; agrupar aportes reduce el impacto de comisiones fijas.",
+        "icono": "scale-balance",
+        "modulo": "Inversiones",
+    },
+    {
+        "titulo": "Automatiza tu ahorro al recibir ingresos",
+        "descripcion": "Cada vez que registres un Salario o Freelance en Ingresos, aparta primero un porcentaje fijo antes de asignarlo a tus categorías de gasto.",
+        "icono": "piggy-bank-outline",
+        "modulo": "Ingresos",
+    },
+    {
+        "titulo": "Usa el gráfico de Donut para detectar fugas",
+        "descripcion": "Si tu mayor categoría en el Panel financiero supera el 35% de tus consumos, revisa sus movimientos y ajusta su límite mensual.",
+        "icono": "chart-pie",
+        "modulo": "Inicio",
+    },
+    {
+        "titulo": "Compara tus últimos 6 meses",
+        "descripcion": "Observa la barra mensual del Dashboard para detectar picos estacionales y anticipar meses con gastos fuertes como arriendo o servicios.",
+        "icono": "chart-bar",
+        "modulo": "Inicio",
+    },
+    {
+        "titulo": "Exporta tu historial en PDF cada fin de mes",
+        "descripcion": "Usa «Exportar historial» en Gastos e Inversiones para guardar un respaldo en PDF y evaluar tus metas financieras con claridad.",
+        "icono": "file-pdf-box",
+        "modulo": "Gastos",
+    },
+    {
+        "titulo": "Crea categorías específicas con límite",
+        "descripcion": "Si notas varios gastos bajo «Ocio» o «Vivienda», crea una categoría propia con límite mensual en Presupuestos para tener mayor control.",
+        "icono": "tag-plus-outline",
+        "modulo": "Presupuestos",
+    },
+    {
+        "titulo": "Construye un fondo de emergencia",
+        "descripcion": "Procura que tus ingresos del mes actual superen tus gastos y destina ese excedente a instrumentos líquidos como certificados a 90 días.",
+        "icono": "shield-check-outline",
+        "modulo": "Inversiones",
+    },
+    {
+        "titulo": "Separa tus métodos de pago",
+        "descripcion": "Filtra tus movimientos por Tarjeta, Efectivo o Transferencia en Gastos para saber exactamente qué canal concentra más salidas de dinero.",
+        "icono": "credit-card-outline",
+        "modulo": "Gastos",
+    },
+]
 
 
 def obtener_dashboard(espacio: EspacioFinanciero) -> dict:
@@ -79,28 +156,13 @@ def obtener_dashboard(espacio: EspacioFinanciero) -> dict:
     }
 
 
-def obtener_consejos() -> dict:
+def obtener_consejos(aleatorio: bool = False) -> dict:
+    orden = list(range(len(CONSEJOS_PROYECTO)))
+    if aleatorio:
+        random.shuffle(orden)
+    else:
+        random.Random(date.today().toordinal()).shuffle(orden)
     return {
-        "consejo_del_dia": {
-            "titulo": "CONSEJO DEL DÍA",
-            "descripcion": "Revisa tus gastos cada semana para mantener tu presupuesto. Pequeñas revisiones periódicas evitan sorpresas a fin de mes.",
-            "icono": "lightbulb-on-outline",
-        },
-        "recomendaciones": [
-            {
-                "titulo": "Automatiza tu ahorro",
-                "descripcion": "Aparta un monto fijo apenas recibas tus ingresos.",
-                "icono": "piggy-bank-outline",
-            },
-            {
-                "titulo": "Controla los gastos hormiga",
-                "descripcion": "Identifica pequeños consumos diarios que suman al final del mes.",
-                "icono": "magnify",
-            },
-            {
-                "titulo": "Crea un fondo de emergencia",
-                "descripcion": "Procura destinar un pequeño porcentaje para imprevistos.",
-                "icono": "shield-check-outline",
-            },
-        ],
+        "consejo_del_dia": dict(CONSEJOS_PROYECTO[orden[0]]),
+        "recomendaciones": [dict(CONSEJOS_PROYECTO[i]) for i in orden[1:4]],
     }

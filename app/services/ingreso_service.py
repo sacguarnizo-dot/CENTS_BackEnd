@@ -8,6 +8,7 @@ from app.core.utilidades import (
     en_mes_actual,
     formatear_fecha,
     generar_csv,
+    generar_pdf_secciones,
     normalizar_fecha,
     paginar,
 )
@@ -151,3 +152,49 @@ def exportar_ingresos_csv(
         for i in registros
     ]
     return generar_csv(["ID", "Fecha", "Descripción", "Categoría", "Método", "Monto", "Notas"], filas)
+
+
+def exportar_ingresos_pdf(
+    espacio: EspacioFinanciero,
+    busqueda: Optional[str] = None,
+    mes: Optional[str] = None,
+    categoria: Optional[str] = None,
+    metodo: Optional[str] = None,
+) -> bytes:
+    try:
+        registros = filtrar_transacciones(
+            espacio.ingresos,
+            busqueda=busqueda,
+            mes=mes,
+            categoria=categoria,
+            metodo=metodo,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    total_monto = sum(i["monto"] for i in registros)
+    return generar_pdf_secciones(
+        titulo="CENTS - Historial de Ingresos",
+        subtitulo="Reporte de ingresos filtrados",
+        resumen=[
+            ("Ingresos exportados", str(len(registros))),
+            ("Total acumulado", f"$ {total_monto:,.2f}"),
+        ],
+        secciones=[
+            {
+                "titulo": "Detalle de ingresos",
+                "columnas": [
+                    ("FECHA", 95, "left", 14),
+                    ("DESCRIPCIÓN", 275, "left", 46),
+                    ("CATEGORÍA", 145, "left", 24),
+                    ("MÉTODO", 130, "left", 20),
+                    ("MONTO", 125, "right", 18),
+                ],
+                "filas": [
+                    [i["fecha"], i["descripcion"], i["categoria"], i["metodo"], f"$ {i['monto']:,.2f}"]
+                    for i in registros
+                ],
+            }
+        ],
+        usuario=espacio.usuario.nombre,
+    )

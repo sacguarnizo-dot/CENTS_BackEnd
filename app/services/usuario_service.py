@@ -57,10 +57,10 @@ def actualizar_perfil(espacio: EspacioFinanciero, datos: PerfilUsuarioUpdate) ->
 
 def registrar_foto_perfil(espacio: EspacioFinanciero, nombre_archivo: str, tamano_bytes: int) -> dict:
     extension = nombre_archivo.rsplit(".", 1)[-1].lower() if "." in nombre_archivo else ""
-    if extension not in {"png", "jpg", "jpeg"}:
+    if extension not in {"png", "jpg", "jpeg", "webp", "bmp"}:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Formato de imagen no válido. Usa PNG o JPG.",
+            detail="Formato de imagen no válido. Usa PNG, JPG, WEBP o BMP.",
         )
     if tamano_bytes > 5 * 1024 * 1024:
         raise HTTPException(

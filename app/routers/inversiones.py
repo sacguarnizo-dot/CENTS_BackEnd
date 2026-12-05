@@ -1,11 +1,11 @@
 """Router de inversiones (Renta Fija y Renta Variable)."""
 
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencias import obtener_espacio_actual
 from app.models.entidades import EspacioFinanciero
-from app.routers import respuesta_csv
+from app.routers import respuesta_csv, respuesta_pdf
 from app.schemas.inversion import (
     InversionesDashboardOut,
     InversionFijaCreate,
@@ -47,8 +47,9 @@ def listar_inversiones(
     )
 
 
-@router.get("/exportar", summary="Exportar historial de inversiones en CSV")
+@router.get("/exportar", summary="Exportar historial de inversiones en CSV o PDF")
 def exportar_inversiones(
+    formato: Literal["csv", "pdf"] = Query(default="csv", description="Formato de exportación: csv o pdf"),
     busqueda: Optional[str] = Query(default=None),
     mes: Optional[str] = Query(default=None),
     entidad: Optional[str] = Query(default=None),
@@ -56,6 +57,11 @@ def exportar_inversiones(
     monto_max: Optional[float] = Query(default=None, gt=0),
     espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
 ):
+    if formato == "pdf":
+        pdf_bytes = inversion_service.exportar_inversiones_pdf(
+            espacio, busqueda, mes, entidad, monto_min, monto_max
+        )
+        return respuesta_pdf(pdf_bytes, "historial_inversiones.pdf")
     csv_texto = inversion_service.exportar_inversiones_csv(
         espacio, busqueda, mes, entidad, monto_min, monto_max
     )

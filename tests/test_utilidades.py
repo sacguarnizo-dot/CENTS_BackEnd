@@ -14,6 +14,7 @@ from app.core.utilidades import (
     a_numero,
     calcular_iniciales,
     formatear_fecha,
+    generar_pdf_secciones,
     normalizar_fecha,
     paginar,
     parsear_fecha,
@@ -47,6 +48,23 @@ class TestUtilidades(unittest.TestCase):
     def test_iniciales(self):
         self.assertEqual(calcular_iniciales("Steven", "Guarnizo"), "SG")
         self.assertEqual(calcular_iniciales("", ""), "U")
+
+    def test_generar_pdf_secciones(self):
+        pdf = generar_pdf_secciones(
+            titulo="CENTS - Prueba",
+            subtitulo="Reporte de verificación",
+            resumen=[("Registros", "1"), ("Total", "$ 10.00")],
+            secciones=[
+                {
+                    "titulo": "Movimientos",
+                    "columnas": [("FECHA", 100, "left", 12), ("MONTO", 100, "right", 12)],
+                    "filas": [["01 Nov 2026", "$ 10.00"]],
+                }
+            ],
+            usuario="Usuario1",
+        )
+        self.assertTrue(pdf.startswith(b"%PDF-1.4"))
+        self.assertIn(b"%%EOF", pdf)
 
 
 class TestSeguridad(unittest.TestCase):

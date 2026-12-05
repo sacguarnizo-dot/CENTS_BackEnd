@@ -8,6 +8,7 @@ from app.core.utilidades import (
     fecha_orden,
     formatear_fecha,
     generar_csv,
+    generar_pdf_secciones,
     mes_de,
     normalizar_fecha,
     paginar,
@@ -230,4 +231,69 @@ def exportar_inversiones_csv(
     return generar_csv(
         ["Tipo", "ID", "Fecha", "Concepto / Acción", "Entidad / Broker", "Tasa", "Días", "Costo Unit.", "Cantidad", "Monto", "Comisión", "Costo Total"],
         filas,
+    )
+
+
+def exportar_inversiones_pdf(
+    espacio: EspacioFinanciero,
+    busqueda: Optional[str] = None,
+    mes: Optional[str] = None,
+    entidad: Optional[str] = None,
+    monto_min: Optional[float] = None,
+    monto_max: Optional[float] = None,
+) -> bytes:
+    fija, variable = _filtrar_ambas(espacio, busqueda, mes, entidad, monto_min, monto_max)
+    total_fija = sum(i["monto"] for i in fija)
+    total_var = sum(i["costo_total"] for i in variable)
+    return generar_pdf_secciones(
+        titulo="CENTS - Historial de Inversiones",
+        subtitulo="Portafolio de Renta Fija y Renta Variable",
+        resumen=[
+            ("Renta Fija", f"{len(fija)} movs. ($ {total_fija:,.2f})"),
+            ("Renta Variable", f"{len(variable)} movs. ($ {total_var:,.2f})"),
+        ],
+        secciones=[
+            {
+                "titulo": "Inversiones de Renta Fija",
+                "columnas": [
+                    ("FECHA", 90, "left", 14),
+                    ("DESCRIPCIÓN", 220, "left", 38),
+                    ("ENTIDAD", 190, "left", 30),
+                    ("TASA", 75, "left", 12),
+                    ("DÍAS", 70, "left", 10),
+                    ("MONTO", 125, "right", 18),
+                ],
+                "filas": [
+                    [i["fecha"], i["descripcion"], i["entidad"], i["tasa"], str(i["dias"]), f"$ {i['monto']:,.2f}"]
+                    for i in fija
+                ],
+            },
+            {
+                "titulo": "Inversiones de Renta Variable",
+                "columnas": [
+                    ("FECHA", 82, "left", 14),
+                    ("ACCIÓN", 198, "left", 32),
+                    ("BROKER", 105, "left", 16),
+                    ("COSTO", 65, "right", 10),
+                    ("CANT", 50, "right", 8),
+                    ("MONTO", 90, "right", 14),
+                    ("COMISIÓN", 80, "right", 12),
+                    ("TOTAL", 100, "right", 14),
+                ],
+                "filas": [
+                    [
+                        i["fecha"],
+                        i["accion"],
+                        i["broker"],
+                        f"${i['costo']:.2f}",
+                        str(i["cantidad"]),
+                        f"${i['monto']:,.2f}",
+                        f"${i['comision']:,.2f}",
+                        f"${i['costo_total']:,.2f}",
+                    ]
+                    for i in variable
+                ],
+            },
+        ],
+        usuario=espacio.usuario.nombre,
     )

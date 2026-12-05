@@ -31,6 +31,55 @@ def recalcular_presupuesto_categoria(espacio: EspacioFinanciero, categoria: str,
             p["estado"], p["color"] = _estado_y_color(pct)
 
 
+def evaluar_alerta_presupuesto(espacio: EspacioFinanciero, categoria: str) -> Optional[dict]:
+    """Devuelve alerta y consejo cuando la categoría alcanza >=85% o supera el 100%."""
+    if not (espacio.notificaciones.get("general", True) and espacio.notificaciones.get("presupuesto", True)):
+        return None
+    p = next((item for item in espacio.presupuestos if item["categoria"].lower() == categoria.strip().lower()), None)
+    if p is None or p["porcentaje"] < 85:
+        return None
+    pct = p["porcentaje"]
+    gastado = p["gastado"]
+    limite = p["limite"]
+    if pct > 100:
+        excedente = round(gastado - limite, 2)
+        return {
+            "nivel": "peligro",
+            "categoria": p["categoria"],
+            "gastado": gastado,
+            "limite": limite,
+            "porcentaje": pct,
+            "excedente": excedente,
+            "restante": 0.0,
+            "titulo": f"¡Presupuesto excedido en {p['categoria']}!",
+            "mensaje": f"Llevas ${gastado:,.2f} de ${limite:,.2f} ({pct}%), superando tu límite por ${excedente:,.2f}.",
+            "consejo": f"Consejo: Pausa gastos no esenciales en «{p['categoria']}» el resto del mes o ajusta tu límite desde Presupuestos.",
+        }
+    restante = round(max(0.0, limite - gastado), 2)
+    return {
+        "nivel": "advertencia",
+        "categoria": p["categoria"],
+        "gastado": gastado,
+        "limite": limite,
+        "porcentaje": pct,
+        "excedente": 0.0,
+        "restante": restante,
+        "titulo": f"Cerca del límite en {p['categoria']}",
+        "mensaje": f"Ya utilizaste el {pct}% de tu presupuesto (${gastado:,.2f} de ${limite:,.2f}). Te quedan ${restante:,.2f}.",
+        "consejo": f"Consejo: Prioriza solo consumos necesarios en «{p['categoria']}» para cerrar el mes sin exceder tu meta.",
+    }
+
+
+def obtener_alertas_presupuesto(espacio: EspacioFinanciero) -> list:
+    alertas = []
+    for p in espacio.presupuestos:
+        if p["porcentaje"] >= 85:
+            alerta = evaluar_alerta_presupuesto(espacio, p["categoria"])
+            if alerta:
+                alertas.append(alerta)
+    return alertas
+
+
 def recalcular_total_presupuestos(espacio: EspacioFinanciero) -> None:
     suma_limites = round(sum(p["limite"] for p in espacio.presupuestos), 2)
     if suma_limites > 0:
@@ -99,7 +148,9 @@ def actualizar_presupuesto(espacio: EspacioFinanciero, presupuesto_id: int, dato
         if campo in cambios:
             presupuesto[campo] = cambios[campo].strip()
 
-    return presupuesto
+    respuesta = dict(presupuesto)
+    respuesta["alerta_presupuesto"] = evaluar_alerta_presupuesto(espacio, presupuesto["categoria"])
+    return respuesta
 
 
 def eliminar_presupuesto(espacio: EspacioFinanciero, presupuesto_id: int) -> None:

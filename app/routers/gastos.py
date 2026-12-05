@@ -1,11 +1,11 @@
 """Router de gastos."""
 
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencias import obtener_espacio_actual
 from app.models.entidades import EspacioFinanciero
-from app.routers import respuesta_csv
+from app.routers import respuesta_csv, respuesta_pdf
 from app.schemas.gasto import GastoCreate, GastoOut, GastosPaginadosOut, GastoUpdate
 from app.services import gasto_service
 
@@ -25,14 +25,18 @@ def listar_gastos(
     return gasto_service.listar_gastos(espacio, busqueda, mes, categoria, metodo, pagina, tamano)
 
 
-@router.get("/exportar", summary="Exportar historial de gastos en CSV")
+@router.get("/exportar", summary="Exportar historial de gastos en CSV o PDF")
 def exportar_gastos(
+    formato: Literal["csv", "pdf"] = Query(default="csv", description="Formato de exportación: csv o pdf"),
     busqueda: Optional[str] = Query(default=None),
     mes: Optional[str] = Query(default=None),
     categoria: Optional[str] = Query(default=None),
     metodo: Optional[str] = Query(default=None),
     espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
 ):
+    if formato == "pdf":
+        pdf_bytes = gasto_service.exportar_gastos_pdf(espacio, busqueda, mes, categoria, metodo)
+        return respuesta_pdf(pdf_bytes, "historial_gastos.pdf")
     csv_texto = gasto_service.exportar_gastos_csv(espacio, busqueda, mes, categoria, metodo)
     return respuesta_csv(csv_texto, "historial_gastos.csv")
 

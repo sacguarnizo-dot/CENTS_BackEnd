@@ -3,6 +3,8 @@
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
+from app.schemas.presupuesto import AlertaPresupuestoOut
+
 
 class GastoBase(BaseModel):
     descripcion: str = Field(..., min_length=1, max_length=200, examples=["Supermercado semanal"])
@@ -37,6 +39,7 @@ class GastoOut(BaseModel):
     monto: float
     notas: str = ""
     comprobante: Optional[str] = None
+    alerta_presupuesto: Optional[AlertaPresupuestoOut] = None
 
 
 class GastosPaginadosOut(BaseModel):

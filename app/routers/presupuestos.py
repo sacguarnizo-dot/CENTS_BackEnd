@@ -1,11 +1,12 @@
 """Router de presupuestos."""
 
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencias import obtener_espacio_actual
 from app.models.entidades import EspacioFinanciero
 from app.schemas.presupuesto import (
+    AlertaPresupuestoOut,
     PresupuestoCreate,
     PresupuestoOut,
     PresupuestoUpdate,
@@ -14,6 +15,11 @@ from app.schemas.presupuesto import (
 from app.services import presupuesto_service
 
 router = APIRouter(prefix="/presupuestos", tags=["Presupuestos"])
+
+
+@router.get("/alertas", response_model=List[AlertaPresupuestoOut], summary="Alertas activas de presupuestos cerca o excedidos")
+def alertas_presupuestos(espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
+    return presupuesto_service.obtener_alertas_presupuesto(espacio)
 
 
 @router.get("", response_model=ResumenPresupuestosOut, summary="Listar presupuestos y métricas de control")

@@ -8,6 +8,7 @@ from app.core.utilidades import (
     en_mes_actual,
     formatear_fecha,
     generar_csv,
+    generar_pdf_secciones,
     normalizar_fecha,
     paginar,
 )
@@ -15,7 +16,7 @@ from app.models.entidades import EspacioFinanciero, METODOS_GASTO_DEFECTO
 from app.repositories.memoria import repositorio
 from app.schemas.gasto import GastoCreate, GastoUpdate
 from app.services import filtrar_transacciones, opciones_unicas
-from app.services.presupuesto_service import recalcular_presupuesto_categoria
+from app.services.presupuesto_service import evaluar_alerta_presupuesto, recalcular_presupuesto_categoria
 
 
 def _validar_fecha_o_hoy(fecha_str: Optional[str]) -> str:
@@ -83,7 +84,9 @@ def crear_gasto(espacio: EspacioFinanciero, datos: GastoCreate) -> dict:
     espacio.gastos.insert(0, nuevo)
     espacio.total_gastado = round(espacio.total_gastado + monto, 2)
     recalcular_presupuesto_categoria(espacio, categoria, monto)
-    return nuevo
+    respuesta = dict(nuevo)
+    respuesta["alerta_presupuesto"] = evaluar_alerta_presupuesto(espacio, categoria)
+    return respuesta
 
 
 def actualizar_gasto(espacio: EspacioFinanciero, gasto_id: int, datos: GastoUpdate) -> dict:
@@ -111,7 +114,11 @@ def actualizar_gasto(espacio: EspacioFinanciero, gasto_id: int, datos: GastoUpda
         "notas": cambios.get("notas", viejo.get("notas", "")).strip(),
         "comprobante": cambios.get("comprobante", viejo.get("comprobante")),
     })
-    return viejo
+    respuesta = dict(viejo)
+    respuesta["alerta_presupuesto"] = (
+        evaluar_alerta_presupuesto(espacio, nueva_categoria) if en_mes_actual(nueva_fecha) else None
+    )
+    return respuesta
 
 
 def eliminar_gasto(espacio: EspacioFinanciero, gasto_id: int) -> None:
@@ -145,3 +152,49 @@ def exportar_gastos_csv(
         for g in registros
     ]
     return generar_csv(["ID", "Fecha", "Descripción", "Categoría", "Método", "Monto", "Notas"], filas)
+
+
+def exportar_gastos_pdf(
+    espacio: EspacioFinanciero,
+    busqueda: Optional[str] = None,
+    mes: Optional[str] = None,
+    categoria: Optional[str] = None,
+    metodo: Optional[str] = None,
+) -> bytes:
+    try:
+        registros = filtrar_transacciones(
+            espacio.gastos,
+            busqueda=busqueda,
+            mes=mes,
+            categoria=categoria,
+            metodo=metodo,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    total_monto = sum(g["monto"] for g in registros)
+    return generar_pdf_secciones(
+        titulo="CENTS - Historial de Gastos",
+        subtitulo="Reporte de movimientos filtrados",
+        resumen=[
+            ("Movimientos exportados", str(len(registros))),
+            ("Total acumulado", f"$ {total_monto:,.2f}"),
+        ],
+        secciones=[
+            {
+                "titulo": "Detalle de gastos",
+                "columnas": [
+                    ("FECHA", 95, "left", 14),
+                    ("DESCRIPCIÓN", 275, "left", 46),
+                    ("CATEGORÍA", 145, "left", 24),
+                    ("MÉTODO", 130, "left", 20),
+                    ("MONTO", 125, "right", 18),
+                ],
+                "filas": [
+                    [g["fecha"], g["descripcion"], g["categoria"], g["metodo"], f"$ {g['monto']:,.2f}"]
+                    for g in registros
+                ],
+            }
+        ],
+        usuario=espacio.usuario.nombre,
+    )

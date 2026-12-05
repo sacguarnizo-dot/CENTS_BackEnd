@@ -8,6 +8,7 @@ class ConsejoItem(BaseModel):
     titulo: str
     descripcion: str
     icono: str
+    modulo: str = "CENTS"
 
 
 class ConsejosOut(BaseModel):

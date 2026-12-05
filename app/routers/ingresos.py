@@ -1,11 +1,11 @@
 """Router de ingresos."""
 
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencias import obtener_espacio_actual
 from app.models.entidades import EspacioFinanciero
-from app.routers import respuesta_csv
+from app.routers import respuesta_csv, respuesta_pdf
 from app.schemas.ingreso import (
     IngresoCreate,
     IngresoOut,
@@ -36,14 +36,18 @@ def listar_ingresos(
     return ingreso_service.listar_ingresos(espacio, busqueda, mes, categoria, metodo, pagina, tamano)
 
 
-@router.get("/exportar", summary="Exportar historial de ingresos en CSV")
+@router.get("/exportar", summary="Exportar historial de ingresos en CSV o PDF")
 def exportar_ingresos(
+    formato: Literal["csv", "pdf"] = Query(default="csv", description="Formato de exportación: csv o pdf"),
     busqueda: Optional[str] = Query(default=None),
     mes: Optional[str] = Query(default=None),
     categoria: Optional[str] = Query(default=None),
     metodo: Optional[str] = Query(default=None),
     espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
 ):
+    if formato == "pdf":
+        pdf_bytes = ingreso_service.exportar_ingresos_pdf(espacio, busqueda, mes, categoria, metodo)
+        return respuesta_pdf(pdf_bytes, "historial_ingresos.pdf")
     csv_texto = ingreso_service.exportar_ingresos_csv(espacio, busqueda, mes, categoria, metodo)
     return respuesta_csv(csv_texto, "historial_ingresos.csv")
 

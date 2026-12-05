@@ -85,12 +85,12 @@ CENTS_BackEnd/
 - **Usuario (`/api/usuario`)**: `GET /perfil`, `PUT /perfil`, `POST /foto`
 - **Configuración (`/api/configuracion`)**: `GET /`, `PUT /preferencias`, `PUT /notificaciones`, `PUT /seguridad`, `GET /privacidad`
 - **Dashboard (`/api/dashboard`)**: `GET /` (KPIs, distribución para donut, historial de 6 meses y últimos 5 movimientos)
-- **Gastos (`/api/gastos`)**: `GET /` (búsqueda, mes, categoría, método, paginación), `GET /exportar` (CSV), `GET /{id}`, `POST /`, `PUT /{id}`, `DELETE /{id}`
-- **Ingresos (`/api/ingresos`)**: `GET /resumen`, `GET /`, `GET /exportar` (CSV), `GET /{id}`, `POST /`, `PUT /{id}`, `DELETE /{id}`
-- **Presupuestos (`/api/presupuestos`)**: `GET /`, `POST /`, `PUT /{id}`, `DELETE /{id}`
+- **Gastos (`/api/gastos`)**: `GET /` (búsqueda, mes, categoría, método, paginación), `GET /exportar?formato=csv|pdf`, `GET /{id}`, `POST /` (incluye alerta de presupuesto si aplica), `PUT /{id}`, `DELETE /{id}`
+- **Ingresos (`/api/ingresos`)**: `GET /resumen`, `GET /`, `GET /exportar?formato=csv|pdf`, `GET /{id}`, `POST /`, `PUT /{id}`, `DELETE /{id}`
+- **Presupuestos (`/api/presupuestos`)**: `GET /`, `GET /alertas`, `POST /`, `PUT /{id}`, `DELETE /{id}`
 - **Categorías (`/api/categorias`)**: `GET /`, `POST /`, `DELETE /{nombre}`
-- **Inversiones (`/api/inversiones`)**: `GET /` (Renta Fija y Variable con filtros y paginación independiente), `GET /exportar` (CSV), `POST/PUT/DELETE /renta-fija`, `POST/PUT/DELETE /renta-variable`
-- **Consejos (`/api/consejos`)**: `GET /`
+- **Inversiones (`/api/inversiones`)**: `GET /` (Renta Fija y Variable con filtros y paginación independiente), `GET /exportar?formato=csv|pdf`, `POST/PUT/DELETE /renta-fija`, `POST/PUT/DELETE /renta-variable`
+- **Consejos (`/api/consejos`)**: `GET /?aleatorio=false|true`
 
 ---
 

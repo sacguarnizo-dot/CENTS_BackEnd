@@ -79,8 +79,39 @@ def test_gastos_presupuestos_y_exportar():
     assert csv_resp.status_code == 200
     assert "Supermercado semanal" in csv_resp.text
 
+    pdf_resp = client.get("/api/gastos/exportar", params={"formato": "pdf"})
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-type"] == "application/pdf"
+    assert pdf_resp.content.startswith(b"%PDF-1.4")
+
     del_resp = client.delete(f"/api/gastos/{gasto_id}")
     assert del_resp.status_code == 204
+
+
+def test_alerta_presupuesto_y_consejos():
+    crear = client.post(
+        "/api/gastos",
+        json={
+            "descripcion": "Compra grande supermercado",
+            "monto": 100.0,
+            "categoria": "Alimentación",
+            "metodo": "Tarjeta",
+            "fecha": "01/11/2026",
+        },
+    )
+    assert crear.status_code == 201
+    alerta = crear.json()["alerta_presupuesto"]
+    assert alerta is not None
+    assert alerta["nivel"] == "peligro"
+    assert "consejo" in alerta
+
+    alertas = client.get("/api/presupuestos/alertas")
+    assert alertas.status_code == 200
+    assert len(alertas.json()) >= 1
+
+    consejos = client.get("/api/consejos", params={"aleatorio": True})
+    assert consejos.status_code == 200
+    assert len(consejos.json()["recomendaciones"]) == 3
 
 
 def test_ingresos_inversiones_y_configuracion():
