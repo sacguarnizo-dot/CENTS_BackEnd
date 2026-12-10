@@ -1,1 +1,1 @@
-"""Repositorios en memoria para operar sin conexión a base de datos."""
+"""Repositorios de persistencia sobre SQLite para el sistema CENTS."""

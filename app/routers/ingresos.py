@@ -1,76 +1,97 @@
-"""Router de ingresos."""
+"""Blueprint de ingresos."""
 
-from typing import Literal, Optional
-from fastapi import APIRouter, Depends, Query, status
+from flask import Blueprint, jsonify, request
 
-from app.core.dependencias import obtener_espacio_actual
-from app.models.entidades import EspacioFinanciero
-from app.routers import respuesta_csv, respuesta_pdf
-from app.schemas.ingreso import (
-    IngresoCreate,
-    IngresoOut,
-    IngresosPaginadosOut,
-    IngresoUpdate,
-    ResumenIngresosOut,
+from app.core.dependencias import obtener_usuario_actual_id
+from app.core.errores import (
+    ErrorAPI,
+    numero_valido,
+    obtener_json_cuerpo,
+    texto_opcional,
+    texto_requerido,
 )
+from app.routers import query_int, respuesta_csv, respuesta_pdf
 from app.services import ingreso_service
 
-router = APIRouter(prefix="/ingresos", tags=["Ingresos"])
+bp = Blueprint("ingresos", __name__, url_prefix="/ingresos")
 
 
-@router.get("/resumen", response_model=ResumenIngresosOut, summary="Métricas KPI de ingresos")
-def resumen_ingresos(espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return ingreso_service.obtener_resumen_ingresos(espacio)
+@bp.get("/resumen")
+def resumen_ingresos():
+    user_id = obtener_usuario_actual_id()
+    return jsonify(ingreso_service.obtener_resumen_ingresos(user_id)), 200
 
 
-@router.get("", response_model=IngresosPaginadosOut, summary="Listar ingresos con filtros y paginación")
-def listar_ingresos(
-    busqueda: Optional[str] = Query(default=None),
-    mes: Optional[str] = Query(default=None, description="Mes en formato AAAA-MM (ej. 2026-11)"),
-    categoria: Optional[str] = Query(default=None),
-    metodo: Optional[str] = Query(default=None),
-    pagina: int = Query(default=1, ge=1),
-    tamano: int = Query(default=7, ge=1, le=100),
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return ingreso_service.listar_ingresos(espacio, busqueda, mes, categoria, metodo, pagina, tamano)
+@bp.get("")
+def listar_ingresos():
+    user_id = obtener_usuario_actual_id()
+    return jsonify(
+        ingreso_service.listar_ingresos(
+            user_id,
+            busqueda=request.args.get("busqueda"),
+            mes=request.args.get("mes"),
+            categoria=request.args.get("categoria"),
+            metodo=request.args.get("metodo"),
+            pagina=query_int("pagina", 1, minimo=1),
+            tamano=query_int("tamano", 7, minimo=1, maximo=100),
+        )
+    ), 200
 
 
-@router.get("/exportar", summary="Exportar historial de ingresos en CSV o PDF")
-def exportar_ingresos(
-    formato: Literal["csv", "pdf"] = Query(default="csv", description="Formato de exportación: csv o pdf"),
-    busqueda: Optional[str] = Query(default=None),
-    mes: Optional[str] = Query(default=None),
-    categoria: Optional[str] = Query(default=None),
-    metodo: Optional[str] = Query(default=None),
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
+@bp.get("/exportar")
+def exportar_ingresos():
+    user_id = obtener_usuario_actual_id()
+    formato = request.args.get("formato", "csv").strip().lower()
+    busqueda = request.args.get("busqueda")
+    mes = request.args.get("mes")
+    categoria = request.args.get("categoria")
+    metodo = request.args.get("metodo")
     if formato == "pdf":
-        pdf_bytes = ingreso_service.exportar_ingresos_pdf(espacio, busqueda, mes, categoria, metodo)
-        return respuesta_pdf(pdf_bytes, "historial_ingresos.pdf")
-    csv_texto = ingreso_service.exportar_ingresos_csv(espacio, busqueda, mes, categoria, metodo)
-    return respuesta_csv(csv_texto, "historial_ingresos.csv")
+        return respuesta_pdf(
+            ingreso_service.exportar_ingresos_pdf(user_id, busqueda, mes, categoria, metodo),
+            "historial_ingresos.pdf",
+        )
+    if formato != "csv":
+        raise ErrorAPI(422, "El parámetro 'formato' debe ser 'csv' o 'pdf'.")
+    return respuesta_csv(
+        ingreso_service.exportar_ingresos_csv(user_id, busqueda, mes, categoria, metodo),
+        "historial_ingresos.csv",
+    )
 
 
-@router.get("/{ingreso_id}", response_model=IngresoOut, summary="Obtener un ingreso por ID")
-def obtener_ingreso(ingreso_id: int, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return ingreso_service.obtener_ingreso(espacio, ingreso_id)
+@bp.get("/<int:ingreso_id>")
+def obtener_ingreso(ingreso_id: int):
+    user_id = obtener_usuario_actual_id()
+    return jsonify(ingreso_service.obtener_ingreso(user_id, ingreso_id)), 200
 
 
-@router.post("", response_model=IngresoOut, status_code=status.HTTP_201_CREATED, summary="Registrar nuevo ingreso")
-def crear_ingreso(datos: IngresoCreate, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return ingreso_service.crear_ingreso(espacio, datos)
+@bp.post("")
+def crear_ingreso():
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    descripcion = texto_requerido(datos, "descripcion", "descripcion", 1, 200)
+    monto = numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    categoria = texto_opcional(datos, "categoria", "Salario", 60) or "Salario"
+    metodo = texto_opcional(datos, "metodo", "Transferencia", 40) or "Transferencia"
+    fecha = datos.get("fecha")
+    notas = texto_opcional(datos, "notas", "", 500)
+    comprobante = datos.get("comprobante")
+    return jsonify(
+        ingreso_service.crear_ingreso(user_id, descripcion, monto, categoria, metodo, fecha, notas, comprobante)
+    ), 201
 
 
-@router.put("/{ingreso_id}", response_model=IngresoOut, summary="Editar un ingreso")
-def actualizar_ingreso(
-    ingreso_id: int,
-    datos: IngresoUpdate,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return ingreso_service.actualizar_ingreso(espacio, ingreso_id, datos)
+@bp.put("/<int:ingreso_id>")
+def actualizar_ingreso(ingreso_id: int):
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    if "monto" in datos and datos["monto"] is not None:
+        numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    return jsonify(ingreso_service.actualizar_ingreso(user_id, ingreso_id, datos)), 200
 
 
-@router.delete("/{ingreso_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar un ingreso")
-def eliminar_ingreso(ingreso_id: int, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    ingreso_service.eliminar_ingreso(espacio, ingreso_id)
+@bp.delete("/<int:ingreso_id>")
+def eliminar_ingreso(ingreso_id: int):
+    user_id = obtener_usuario_actual_id()
+    ingreso_service.eliminar_ingreso(user_id, ingreso_id)
+    return "", 204

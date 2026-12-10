@@ -1,25 +1,32 @@
-"""Router de categorías y opciones de formularios."""
+"""Blueprint de categorías."""
 
-from fastapi import APIRouter, Depends, status
+from flask import Blueprint, jsonify
 
-from app.core.dependencias import obtener_espacio_actual
-from app.models.entidades import EspacioFinanciero
-from app.schemas.presupuesto import CategoriaCreate, CategoriasOut
+from app.core.dependencias import obtener_usuario_actual_id
+from app.core.errores import numero_valido, obtener_json_cuerpo, texto_requerido
 from app.services import presupuesto_service
 
-router = APIRouter(prefix="/categorias", tags=["Categorías"])
+bp = Blueprint("categorias", __name__, url_prefix="/categorias")
 
 
-@router.get("", response_model=CategoriasOut, summary="Listar categorías y métodos disponibles")
-def listar_categorias(espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return presupuesto_service.listar_categorias(espacio)
+@bp.get("")
+def listar_categorias():
+    user_id = obtener_usuario_actual_id()
+    return jsonify(presupuesto_service.listar_categorias(user_id)), 200
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, summary="Crear categoría (y presupuesto opcional)")
-def crear_categoria(datos: CategoriaCreate, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return presupuesto_service.crear_categoria(espacio, datos)
+@bp.post("")
+def crear_categoria():
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    nombre = texto_requerido(datos, "nombre", "nombre", 1, 60)
+    limite = 0.0
+    if "limite" in datos and datos["limite"] is not None:
+        limite = numero_valido(datos, "limite", "limite", mayor_que=0.0, permitir_cero=True)
+    return jsonify(presupuesto_service.crear_categoria(user_id, nombre, limite)), 201
 
 
-@router.delete("/{nombre}", summary="Eliminar una categoría de gasto")
-def eliminar_categoria(nombre: str, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return presupuesto_service.eliminar_categoria(espacio, nombre)
+@bp.delete("/<string:nombre>")
+def eliminar_categoria(nombre: str):
+    user_id = obtener_usuario_actual_id()
+    return jsonify(presupuesto_service.eliminar_categoria(user_id, nombre)), 200

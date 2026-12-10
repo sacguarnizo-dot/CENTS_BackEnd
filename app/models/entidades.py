@@ -1,9 +1,7 @@
 """
-CENTS - Entidades de dominio en memoria.
+CENTS - Catálogos y entidades de dominio.
 
-Estas clases representan los registros del sistema sin acoplarse a un ORM
-ni a una conexión de base de datos, listas para mapearse a SQLAlchemy cuando
-se integre `app/database.py`.
+Define los catálogos base y estructuras compartidas del sistema financiero CENTS.
 """
 
 from dataclasses import dataclass, field

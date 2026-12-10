@@ -1,112 +1,138 @@
-"""Router de inversiones (Renta Fija y Renta Variable)."""
+"""Blueprint de inversiones (Renta Fija y Renta Variable)."""
 
-from typing import Literal, Optional
-from fastapi import APIRouter, Depends, Query, status
+from flask import Blueprint, jsonify, request
 
-from app.core.dependencias import obtener_espacio_actual
-from app.models.entidades import EspacioFinanciero
-from app.routers import respuesta_csv, respuesta_pdf
-from app.schemas.inversion import (
-    InversionesDashboardOut,
-    InversionFijaCreate,
-    InversionFijaOut,
-    InversionFijaUpdate,
-    InversionVariableCreate,
-    InversionVariableOut,
-    InversionVariableUpdate,
+from app.core.dependencias import obtener_usuario_actual_id
+from app.core.errores import (
+    ErrorAPI,
+    entero_valido,
+    numero_valido,
+    obtener_json_cuerpo,
+    texto_requerido,
 )
+from app.routers import query_float, query_int, respuesta_csv, respuesta_pdf
 from app.services import inversion_service
 
-router = APIRouter(prefix="/inversiones", tags=["Inversiones"])
+bp = Blueprint("inversiones", __name__, url_prefix="/inversiones")
 
 
-@router.get("", response_model=InversionesDashboardOut, summary="Listar inversiones de Renta Fija y Variable")
-def listar_inversiones(
-    busqueda: Optional[str] = Query(default=None),
-    mes: Optional[str] = Query(default=None, description="Mes en formato AAAA-MM"),
-    entidad: Optional[str] = Query(default=None, description="Entidad financiera o broker"),
-    monto_min: Optional[float] = Query(default=None, ge=0),
-    monto_max: Optional[float] = Query(default=None, gt=0),
-    pagina_fija: int = Query(default=1, ge=1),
-    tamano_fija: int = Query(default=5, ge=1, le=100),
-    pagina_variable: int = Query(default=1, ge=1),
-    tamano_variable: int = Query(default=5, ge=1, le=100),
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return inversion_service.listar_inversiones(
-        espacio,
-        busqueda=busqueda,
-        mes=mes,
-        entidad=entidad,
-        monto_min=monto_min,
-        monto_max=monto_max,
-        pagina_fija=pagina_fija,
-        tamano_fija=tamano_fija,
-        pagina_variable=pagina_variable,
-        tamano_variable=tamano_variable,
-    )
-
-
-@router.get("/exportar", summary="Exportar historial de inversiones en CSV o PDF")
-def exportar_inversiones(
-    formato: Literal["csv", "pdf"] = Query(default="csv", description="Formato de exportación: csv o pdf"),
-    busqueda: Optional[str] = Query(default=None),
-    mes: Optional[str] = Query(default=None),
-    entidad: Optional[str] = Query(default=None),
-    monto_min: Optional[float] = Query(default=None, ge=0),
-    monto_max: Optional[float] = Query(default=None, gt=0),
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    if formato == "pdf":
-        pdf_bytes = inversion_service.exportar_inversiones_pdf(
-            espacio, busqueda, mes, entidad, monto_min, monto_max
+@bp.get("")
+def listar_inversiones():
+    user_id = obtener_usuario_actual_id()
+    return jsonify(
+        inversion_service.listar_inversiones(
+            user_id,
+            busqueda=request.args.get("busqueda"),
+            mes=request.args.get("mes"),
+            entidad=request.args.get("entidad"),
+            monto_min=query_float("monto_min", minimo=0.0),
+            monto_max=query_float("monto_max", minimo=0.01),
+            pagina_fija=query_int("pagina_fija", 1, minimo=1),
+            tamano_fija=query_int("tamano_fija", 5, minimo=1, maximo=100),
+            pagina_variable=query_int("pagina_variable", 1, minimo=1),
+            tamano_variable=query_int("tamano_variable", 5, minimo=1, maximo=100),
         )
-        return respuesta_pdf(pdf_bytes, "historial_inversiones.pdf")
-    csv_texto = inversion_service.exportar_inversiones_csv(
-        espacio, busqueda, mes, entidad, monto_min, monto_max
+    ), 200
+
+
+@bp.get("/exportar")
+def exportar_inversiones():
+    user_id = obtener_usuario_actual_id()
+    formato = request.args.get("formato", "csv").strip().lower()
+    busqueda = request.args.get("busqueda")
+    mes = request.args.get("mes")
+    entidad = request.args.get("entidad")
+    monto_min = query_float("monto_min", minimo=0.0)
+    monto_max = query_float("monto_max", minimo=0.01)
+
+    if formato == "pdf":
+        return respuesta_pdf(
+            inversion_service.exportar_inversiones_pdf(user_id, busqueda, mes, entidad, monto_min, monto_max),
+            "historial_inversiones.pdf",
+        )
+    if formato != "csv":
+        raise ErrorAPI(422, "El parámetro 'formato' debe ser 'csv' o 'pdf'.")
+    return respuesta_csv(
+        inversion_service.exportar_inversiones_csv(user_id, busqueda, mes, entidad, monto_min, monto_max),
+        "historial_inversiones.csv",
     )
-    return respuesta_csv(csv_texto, "historial_inversiones.csv")
 
 
-@router.post("/renta-fija", response_model=InversionFijaOut, status_code=status.HTTP_201_CREATED, summary="Registrar inversión de renta fija")
-def crear_inversion_fija(
-    datos: InversionFijaCreate,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return inversion_service.crear_inversion_fija(espacio, datos)
+@bp.post("/renta-fija")
+def crear_inversion_fija():
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    descripcion = texto_requerido(datos, "descripcion", "descripcion", 1, 160)
+    entidad = texto_requerido(datos, "entidad", "entidad", 1, 120)
+    tasa = texto_requerido(datos, "tasa", "tasa", 1, 20)
+    dias = entero_valido(datos, "dias", "dias", minimo=1)
+    monto = numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    return jsonify(
+        inversion_service.crear_inversion_fija(user_id, descripcion, entidad, tasa, dias, monto, datos.get("fecha"))
+    ), 201
 
 
-@router.put("/renta-fija/{inversion_id}", response_model=InversionFijaOut, summary="Editar inversión de renta fija")
-def actualizar_inversion_fija(
-    inversion_id: int,
-    datos: InversionFijaUpdate,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return inversion_service.actualizar_inversion_fija(espacio, inversion_id, datos)
+@bp.put("/renta-fija/<int:inversion_id>")
+def actualizar_inversion_fija(inversion_id: int):
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    if "dias" in datos and datos["dias"] is not None:
+        entero_valido(datos, "dias", "dias", minimo=1)
+    if "monto" in datos and datos["monto"] is not None:
+        numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    return jsonify(inversion_service.actualizar_inversion_fija(user_id, inversion_id, datos)), 200
 
 
-@router.delete("/renta-fija/{inversion_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar inversión de renta fija")
-def eliminar_inversion_fija(inversion_id: int, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    inversion_service.eliminar_inversion_fija(espacio, inversion_id)
+@bp.delete("/renta-fija/<int:inversion_id>")
+def eliminar_inversion_fija(inversion_id: int):
+    user_id = obtener_usuario_actual_id()
+    inversion_service.eliminar_inversion_fija(user_id, inversion_id)
+    return "", 204
 
 
-@router.post("/renta-variable", response_model=InversionVariableOut, status_code=status.HTTP_201_CREATED, summary="Registrar inversión de renta variable")
-def crear_inversion_variable(
-    datos: InversionVariableCreate,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return inversion_service.crear_inversion_variable(espacio, datos)
+@bp.post("/renta-variable")
+def crear_inversion_variable():
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    accion = texto_requerido(datos, "accion", "accion", 1, 160)
+    broker = texto_requerido(datos, "broker", "broker", 1, 100)
+    costo = numero_valido(datos, "costo", "costo", mayor_que=0.0)
+    cantidad = entero_valido(datos, "cantidad", "cantidad", minimo=1)
+    monto = numero_valido(datos, "monto", "monto", mayor_que=0.0) if datos.get("monto") is not None else None
+    comision = (
+        numero_valido(datos, "comision", "comision", mayor_que=0.0, permitir_cero=True)
+        if datos.get("comision") is not None else 0.0
+    )
+    costo_total = (
+        numero_valido(datos, "costo_total", "costo_total", mayor_que=0.0, permitir_cero=True)
+        if datos.get("costo_total") is not None else None
+    )
+    return jsonify(
+        inversion_service.crear_inversion_variable(
+            user_id, accion, broker, costo, cantidad, monto, comision, costo_total, datos.get("fecha")
+        )
+    ), 201
 
 
-@router.put("/renta-variable/{inversion_id}", response_model=InversionVariableOut, summary="Editar inversión de renta variable")
-def actualizar_inversion_variable(
-    inversion_id: int,
-    datos: InversionVariableUpdate,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return inversion_service.actualizar_inversion_variable(espacio, inversion_id, datos)
+@bp.put("/renta-variable/<int:inversion_id>")
+def actualizar_inversion_variable(inversion_id: int):
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    if "costo" in datos and datos["costo"] is not None:
+        numero_valido(datos, "costo", "costo", mayor_que=0.0)
+    if "cantidad" in datos and datos["cantidad"] is not None:
+        entero_valido(datos, "cantidad", "cantidad", minimo=1)
+    if "monto" in datos and datos["monto"] is not None:
+        numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    if "comision" in datos and datos["comision"] is not None:
+        numero_valido(datos, "comision", "comision", mayor_que=0.0, permitir_cero=True)
+    if "costo_total" in datos and datos["costo_total"] is not None:
+        numero_valido(datos, "costo_total", "costo_total", mayor_que=0.0, permitir_cero=True)
+    return jsonify(inversion_service.actualizar_inversion_variable(user_id, inversion_id, datos)), 200
 
 
-@router.delete("/renta-variable/{inversion_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar inversión de renta variable")
-def eliminar_inversion_variable(inversion_id: int, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    inversion_service.eliminar_inversion_variable(espacio, inversion_id)
+@bp.delete("/renta-variable/<int:inversion_id>")
+def eliminar_inversion_variable(inversion_id: int):
+    user_id = obtener_usuario_actual_id()
+    inversion_service.eliminar_inversion_variable(user_id, inversion_id)
+    return "", 204

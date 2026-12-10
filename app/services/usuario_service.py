@@ -1,71 +1,83 @@
-"""Servicio de perfil de usuario."""
+"""Servicio de perfil de usuario sobre SQLite."""
 
-from dataclasses import asdict
-from fastapi import HTTPException, status
+from typing import Optional
 
+from app.core.errores import ErrorAPI
 from app.core.utilidades import calcular_iniciales
-from app.models.entidades import DatosUsuario, EspacioFinanciero
-from app.repositories.memoria import repositorio
-from app.schemas.usuario import PerfilUsuarioUpdate
+from app.database import obtener_bd
+from app.repositories import sqlite_repo
 
 
-def serializar_usuario(usuario: DatosUsuario) -> dict:
-    datos = asdict(usuario)
-    datos.pop("contrasena_hash", None)
-    return datos
+def obtener_perfil(user_id: str) -> dict:
+    with obtener_bd() as conn:
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        if usuario is None:
+            raise ErrorAPI(404, "Usuario no encontrado.")
+        return sqlite_repo.serializar_usuario_row(usuario)
 
 
-def obtener_perfil(espacio: EspacioFinanciero) -> dict:
-    return serializar_usuario(espacio.usuario)
+def actualizar_perfil(
+    user_id: str,
+    primer_nombre: Optional[str] = None,
+    apellido: Optional[str] = None,
+    nombre: Optional[str] = None,
+    correo: Optional[str] = None,
+    telefono: Optional[str] = None,
+) -> dict:
+    with obtener_bd() as conn:
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        if usuario is None:
+            raise ErrorAPI(404, "Usuario no encontrado.")
+
+        nuevo_correo = usuario["correo"]
+        if correo is not None:
+            nuevo_correo = correo.strip().lower()
+            existente = sqlite_repo.obtener_usuario_por_correo(conn, nuevo_correo)
+            if existente is not None and existente["id"] != user_id:
+                raise ErrorAPI(409, "Ese correo electrónico ya pertenece a otra cuenta.")
+
+        nuevo_primer = primer_nombre.strip() if primer_nombre is not None else usuario["primer_nombre"]
+        nuevo_apellido = apellido.strip() if apellido is not None else usuario["apellido"]
+
+        if nombre is not None:
+            nuevo_nombre = nombre.strip()
+            if primer_nombre is None and apellido is None:
+                partes = nuevo_nombre.split(" ", 1)
+                nuevo_primer = partes[0]
+                nuevo_apellido = partes[1] if len(partes) > 1 else ""
+        elif primer_nombre is not None or apellido is not None:
+            nuevo_nombre = f"{nuevo_primer} {nuevo_apellido}".strip()
+        else:
+            nuevo_nombre = usuario["nombre"]
+
+        nuevo_tel = telefono.strip() if telefono is not None else usuario["telefono"]
+        iniciales = calcular_iniciales(nuevo_primer, nuevo_apellido)
+
+        conn.execute(
+            """
+            UPDATE usuarios
+            SET nombre = ?, primer_nombre = ?, apellido = ?, correo = ?, telefono = ?, iniciales = ?
+            WHERE id = ?
+            """,
+            (nuevo_nombre, nuevo_primer, nuevo_apellido, nuevo_correo, nuevo_tel, iniciales, user_id),
+        )
+        actualizado = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        return sqlite_repo.serializar_usuario_row(actualizado)  # type: ignore[arg-type]
 
 
-def actualizar_perfil(espacio: EspacioFinanciero, datos: PerfilUsuarioUpdate) -> dict:
-    usuario = espacio.usuario
-
-    if datos.correo is not None:
-        nuevo_correo = datos.correo.strip().lower()
-        existente = repositorio.obtener_espacio_por_correo(nuevo_correo)
-        if existente is not None and existente.usuario.id != usuario.id:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Ese correo electrónico ya pertenece a otra cuenta.",
-            )
-        repositorio.actualizar_correo_indice(usuario.correo, nuevo_correo, usuario.id)
-        usuario.correo = nuevo_correo
-
-    if datos.primer_nombre is not None:
-        usuario.primer_nombre = datos.primer_nombre.strip()
-    if datos.apellido is not None:
-        usuario.apellido = datos.apellido.strip()
-
-    if datos.nombre is not None:
-        nombre_limpio = datos.nombre.strip()
-        usuario.nombre = nombre_limpio
-        if datos.primer_nombre is None and datos.apellido is None:
-            partes = nombre_limpio.split(" ", 1)
-            usuario.primer_nombre = partes[0]
-            usuario.apellido = partes[1] if len(partes) > 1 else ""
-    elif datos.primer_nombre is not None or datos.apellido is not None:
-        usuario.nombre = f"{usuario.primer_nombre} {usuario.apellido}".strip()
-
-    if datos.telefono is not None:
-        usuario.telefono = datos.telefono.strip()
-
-    usuario.iniciales = calcular_iniciales(usuario.primer_nombre, usuario.apellido)
-    return serializar_usuario(usuario)
-
-
-def registrar_foto_perfil(espacio: EspacioFinanciero, nombre_archivo: str, tamano_bytes: int) -> dict:
+def registrar_foto_perfil(user_id: str, nombre_archivo: str, tamano_bytes: int) -> dict:
     extension = nombre_archivo.rsplit(".", 1)[-1].lower() if "." in nombre_archivo else ""
     if extension not in {"png", "jpg", "jpeg", "webp", "bmp"}:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Formato de imagen no válido. Usa PNG, JPG, WEBP o BMP.",
-        )
+        raise ErrorAPI(400, "Formato de imagen no válido. Usa PNG, JPG, WEBP o BMP.")
     if tamano_bytes > 5 * 1024 * 1024:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La fotografía supera el límite máximo de 5 MB.",
+        raise ErrorAPI(400, "La fotografía supera el límite máximo de 5 MB.")
+
+    with obtener_bd() as conn:
+        conn.execute(
+            "UPDATE usuarios SET foto_nombre = ? WHERE id = ?",
+            (nombre_archivo, user_id),
         )
-    espacio.usuario.foto_nombre = nombre_archivo
-    return serializar_usuario(espacio.usuario)
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        if usuario is None:
+            raise ErrorAPI(404, "Usuario no encontrado.")
+        return sqlite_repo.serializar_usuario_row(usuario)

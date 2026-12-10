@@ -1,12 +1,15 @@
-"""Servicio del dashboard principal (KPIs, donut por categoría, historial 6 meses y últimos movimientos)."""
+"""Servicio del dashboard principal y consejos diarios/aleatorios sobre SQLite."""
 
 import random
 from collections import defaultdict
 from datetime import date
 from typing import List
 
+from app.core.errores import ErrorAPI
 from app.core.utilidades import MESES_ABREV, fecha_orden, mes_de
-from app.models.entidades import EspacioFinanciero
+from app.database import obtener_bd
+from app.repositories import sqlite_repo
+from app.services.gasto_service import _row_a_gasto
 
 CONSEJOS_PROYECTO = [
     {
@@ -84,16 +87,19 @@ CONSEJOS_PROYECTO = [
 ]
 
 
-def obtener_dashboard(espacio: EspacioFinanciero) -> dict:
-    gastos_ordenados = sorted(
-        espacio.gastos,
-        key=lambda r: (fecha_orden(r["fecha"]), r["id"]),
-        reverse=True,
-    )
+def obtener_dashboard(user_id: str) -> dict:
+    with obtener_bd() as conn:
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        if usuario is None:
+            raise ErrorAPI(404, "Usuario no encontrado.")
+        rows = conn.execute("SELECT * FROM gastos WHERE usuario_id = ?", (user_id,)).fetchall()
+        gastos = [_row_a_gasto(r) for r in rows]
+
+    gastos_ordenados = sorted(gastos, key=lambda r: (fecha_orden(r["fecha"]), r["id"]), reverse=True)
 
     por_categoria = defaultdict(float)
     por_mes = defaultdict(float)
-    for g in espacio.gastos:
+    for g in gastos:
         por_categoria[g["categoria"]] += g["monto"]
         clave = mes_de(g["fecha"])
         if clave:
@@ -102,7 +108,6 @@ def obtener_dashboard(espacio: EspacioFinanciero) -> dict:
     total_real_gastos = sum(por_categoria.values())
     categorias_ordenadas = sorted(por_categoria.items(), key=lambda x: x[1], reverse=True)
 
-    # Top 3 categorías + "Otros" para el gráfico de Donut (como en graficos.py)
     segmentos = []
     if total_real_gastos > 0:
         principales = categorias_ordenadas[:3]
@@ -123,7 +128,6 @@ def obtener_dashboard(espacio: EspacioFinanciero) -> dict:
     mayor_cat = categorias_ordenadas[0][0] if categorias_ordenadas else "Sin gastos"
     mayor_pct = round((categorias_ordenadas[0][1] / total_real_gastos) * 100) if total_real_gastos > 0 else 0
 
-    # Historial de los últimos 6 meses disponibles (o ventana Jun-Nov si hay datos)
     meses_ordenados = sorted(por_mes.keys())[-6:]
     historial: List[dict] = [
         {
@@ -142,11 +146,13 @@ def obtener_dashboard(espacio: EspacioFinanciero) -> dict:
         if prev > 0:
             variacion = round(((curr - prev) / prev) * 100, 1)
 
+    total_gastado = round(float(usuario["total_gastado"]), 2)
+    presupuesto_total = round(float(usuario["presupuesto_total"]), 2)
     return {
-        "total_gastado": round(espacio.total_gastado, 2),
-        "presupuesto_total": round(espacio.presupuesto_total, 2),
-        "presupuesto_restante": round(espacio.presupuesto_total - espacio.total_gastado, 2),
-        "gasto_promedio_diario": round(espacio.gasto_promedio_diario, 2),
+        "total_gastado": total_gastado,
+        "presupuesto_total": presupuesto_total,
+        "presupuesto_restante": round(presupuesto_total - total_gastado, 2),
+        "gasto_promedio_diario": round(float(usuario["gasto_promedio_diario"]), 2),
         "mayor_categoria": mayor_cat,
         "mayor_categoria_porcentaje": mayor_pct,
         "variacion_mes_anterior_pct": variacion,

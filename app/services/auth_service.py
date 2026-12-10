@@ -1,103 +1,98 @@
-"""Servicio de autenticación: login, registro, recuperación y cambio de contraseña."""
+"""Servicio de autenticación con persistencia de credenciales en SQLite."""
 
-from fastapi import HTTPException, status
-
+from app.core.errores import ErrorAPI
 from app.core.seguridad import (
     crear_token_acceso,
     hashear_contrasena,
     validar_fortaleza_contrasena,
     verificar_contrasena,
 )
-from app.repositories.memoria import repositorio
-from app.schemas.auth import (
-    CambiarContrasenaRequest,
-    LoginRequest,
-    RecuperarContrasenaRequest,
-    RegistroRequest,
-)
-from app.services.usuario_service import serializar_usuario
+from app.database import obtener_bd
+from app.repositories import sqlite_repo
 
 
-def iniciar_sesion(datos: LoginRequest) -> dict:
-    espacio = repositorio.obtener_espacio_por_correo(datos.correo)
-    if espacio is None or not verificar_contrasena(datos.contrasena, espacio.usuario.contrasena_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Correo electrónico o contraseña incorrectos.",
-        )
-    token = crear_token_acceso(espacio.usuario.id, espacio.usuario.correo)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "requiere_dos_pasos": espacio.seguridad.get("dos_pasos", False),
-        "usuario": serializar_usuario(espacio.usuario),
-    }
+def iniciar_sesion(correo: str, contrasena: str) -> dict:
+    with obtener_bd() as conn:
+        usuario = sqlite_repo.obtener_usuario_por_correo(conn, correo)
+        if usuario is None or not verificar_contrasena(contrasena, usuario["contrasena_hash"]):
+            raise ErrorAPI(401, "Correo electrónico o contraseña incorrectos.")
+        seguridad = sqlite_repo.obtener_seguridad(conn, usuario["id"])
+        token = crear_token_acceso(usuario["id"], usuario["correo"])
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "requiere_dos_pasos": seguridad.get("dos_pasos", False),
+            "usuario": sqlite_repo.serializar_usuario_row(usuario),
+        }
 
 
-def registrar_usuario(datos: RegistroRequest) -> dict:
-    if not datos.acepta_terminos:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Debes aceptar los términos y condiciones para crear una cuenta.",
-        )
-    if datos.contrasena != datos.confirmar_contrasena:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Las contraseñas no coinciden.",
-        )
-    error_clave = validar_fortaleza_contrasena(datos.contrasena)
+def registrar_usuario(
+    nombre_completo: str,
+    correo: str,
+    contrasena: str,
+    confirmar_contrasena: str,
+    acepta_terminos: bool = True,
+) -> dict:
+    if not acepta_terminos:
+        raise ErrorAPI(400, "Debes aceptar los términos y condiciones para crear una cuenta.")
+    if contrasena != confirmar_contrasena:
+        raise ErrorAPI(400, "Las contraseñas no coinciden.")
+    error_clave = validar_fortaleza_contrasena(contrasena)
     if error_clave:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_clave)
+        raise ErrorAPI(400, error_clave)
 
-    if repositorio.obtener_espacio_por_correo(datos.correo) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Ya existe una cuenta registrada con ese correo electrónico.",
+    with obtener_bd() as conn:
+        if sqlite_repo.obtener_usuario_por_correo(conn, correo) is not None:
+            raise ErrorAPI(409, "Ya existe una cuenta registrada con ese correo electrónico.")
+        usuario = sqlite_repo.crear_usuario(
+            conn,
+            nombre_completo=nombre_completo,
+            correo=correo,
+            contrasena_hash=hashear_contrasena(contrasena),
         )
-
-    espacio = repositorio.crear_usuario(
-        nombre_completo=datos.nombre_completo,
-        correo=datos.correo,
-        contrasena=datos.contrasena,
-    )
-    token = crear_token_acceso(espacio.usuario.id, espacio.usuario.correo)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "requiere_dos_pasos": False,
-        "usuario": serializar_usuario(espacio.usuario),
-    }
+        token = crear_token_acceso(usuario["id"], usuario["correo"])
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "requiere_dos_pasos": False,
+            "usuario": sqlite_repo.serializar_usuario_row(usuario),
+        }
 
 
-def solicitar_recuperacion(datos: RecuperarContrasenaRequest) -> dict:
-    # Respuesta uniforme por seguridad (sin filtrar existencia del correo)
+def solicitar_recuperacion(correo: str) -> dict:
     return {
         "mensaje": "Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.",
-        "detalle": f"Revisa también tu carpeta de correo no deseado ({datos.correo.strip()}).",
+        "detalle": f"Revisa también tu carpeta de correo no deseado ({correo.strip()}).",
     }
 
 
-def cambiar_contrasena(espacio, datos: CambiarContrasenaRequest) -> dict:
-    if not verificar_contrasena(datos.contrasena_actual, espacio.usuario.contrasena_hash):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La contraseña actual no es correcta.",
-        )
-    if datos.nueva_contrasena != datos.confirmar_contrasena:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La nueva contraseña y su confirmación no coinciden.",
-        )
-    error_clave = validar_fortaleza_contrasena(datos.nueva_contrasena)
-    if error_clave:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_clave)
+def cambiar_contrasena(
+    user_id: str,
+    contrasena_actual: str,
+    nueva_contrasena: str,
+    confirmar_contrasena: str,
+) -> dict:
+    with obtener_bd() as conn:
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        if usuario is None:
+            raise ErrorAPI(404, "Usuario no encontrado.")
+        if not verificar_contrasena(contrasena_actual, usuario["contrasena_hash"]):
+            raise ErrorAPI(400, "La contraseña actual no es correcta.")
+        if nueva_contrasena != confirmar_contrasena:
+            raise ErrorAPI(400, "La nueva contraseña y su confirmación no coinciden.")
+        error_clave = validar_fortaleza_contrasena(nueva_contrasena)
+        if error_clave:
+            raise ErrorAPI(400, error_clave)
 
-    espacio.usuario.contrasena_hash = hashear_contrasena(datos.nueva_contrasena)
-    espacio.usuario.ultima_actualizacion_clave = "hoy"
+        conn.execute(
+            "UPDATE usuarios SET contrasena_hash = ?, ultima_actualizacion_clave = 'hoy' WHERE id = ?",
+            (hashear_contrasena(nueva_contrasena), user_id),
+        )
     return {"mensaje": "Contraseña actualizada correctamente."}
 
 
 def cerrar_sesion(token: str) -> dict:
     if token:
-        repositorio.tokens_revocados.add(token)
+        with obtener_bd() as conn:
+            sqlite_repo.revocar_token(conn, token)
     return {"mensaje": "Sesión cerrada correctamente."}

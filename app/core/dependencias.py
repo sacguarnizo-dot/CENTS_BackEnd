@@ -1,55 +1,45 @@
-"""Dependencias compartidas para la resolución del usuario autenticado."""
+"""Dependencias de autenticación para rutas Flask usando SQLite."""
 
 from typing import Optional
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from flask import request
 
 from app.core.config import config
+from app.core.errores import ErrorAPI
 from app.core.seguridad import decodificar_token_acceso
-from app.models.entidades import EspacioFinanciero
-from app.repositories.memoria import repositorio
-
-esquema_bearer = HTTPBearer(auto_error=False)
+from app.database import obtener_bd
+from app.repositories import sqlite_repo
 
 
-def obtener_token_actual(
-    credenciales: Optional[HTTPAuthorizationCredentials] = Depends(esquema_bearer),
-) -> Optional[str]:
-    return credenciales.credentials if credenciales else None
+def obtener_token_actual() -> Optional[str]:
+    cabecera = request.headers.get("Authorization", "")
+    if cabecera.lower().startswith("bearer "):
+        token = cabecera[7:].strip()
+        return token or None
+    return None
 
 
-def obtener_espacio_actual(
-    token: Optional[str] = Depends(obtener_token_actual),
-) -> EspacioFinanciero:
+def obtener_usuario_actual_id() -> str:
     """
-    Resuelve el espacio financiero del usuario según el token Bearer.
-    Si no se envía token y el modo demo sin token está activo, utiliza la cuenta demo.
+    Resuelve el `user_id` autenticado a partir del token Bearer.
+    Si no hay token y `permitir_modo_demo_sin_token` está activo, usa el usuario demo.
     """
-    if not token:
-        if config.permitir_modo_demo_sin_token:
-            return repositorio.obtener_espacio_demo()
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Autenticación requerida.",
-        )
+    token = obtener_token_actual()
+    with obtener_bd() as conn:
+        if not token:
+            if config.permitir_modo_demo_sin_token:
+                demo = sqlite_repo.obtener_usuario_demo(conn)
+                if demo is not None:
+                    return demo["id"]
+            raise ErrorAPI(401, "Autenticación requerida.")
 
-    if token in repositorio.tokens_revocados:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="La sesión ha sido cerrada. Inicia sesión nuevamente.",
-        )
+        if sqlite_repo.token_esta_revocado(conn, token):
+            raise ErrorAPI(401, "La sesión ha sido cerrada. Inicia sesión nuevamente.")
 
-    payload = decodificar_token_acceso(token)
-    if payload is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token inválido o expirado.",
-        )
+        payload = decodificar_token_acceso(token)
+        if payload is None:
+            raise ErrorAPI(401, "Token inválido o expirado.")
 
-    espacio = repositorio.obtener_espacio_por_id(payload.get("sub", ""))
-    if espacio is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Usuario asociado al token no encontrado.",
-        )
-    return espacio
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, payload.get("sub", ""))
+        if usuario is None:
+            raise ErrorAPI(401, "Usuario asociado al token no encontrado.")
+        return usuario["id"]

@@ -1,46 +1,51 @@
-"""Router de autenticación."""
+"""Blueprint de autenticación (login, registro, recuperación y cambio de contraseña)."""
 
-from typing import Optional
-from fastapi import APIRouter, Depends, status
+from flask import Blueprint, jsonify
 
-from app.core.dependencias import obtener_espacio_actual, obtener_token_actual
-from app.models.entidades import EspacioFinanciero
-from app.schemas.auth import (
-    CambiarContrasenaRequest,
-    LoginRequest,
-    MensajeResponse,
-    RecuperarContrasenaRequest,
-    RegistroRequest,
-    TokenResponse,
-)
+from app.core.dependencias import obtener_token_actual, obtener_usuario_actual_id
+from app.core.errores import obtener_json_cuerpo, texto_requerido
 from app.services import auth_service
 
-router = APIRouter(prefix="/auth", tags=["Autenticación"])
+bp = Blueprint("auth", __name__, url_prefix="/auth")
 
 
-@router.post("/login", response_model=TokenResponse, summary="Iniciar sesión")
-def login(datos: LoginRequest):
-    return auth_service.iniciar_sesion(datos)
+@bp.post("/login")
+def login():
+    datos = obtener_json_cuerpo()
+    correo = texto_requerido(datos, "correo", "correo", min_len=3, max_len=120)
+    contrasena = texto_requerido(datos, "contrasena", "contrasena", min_len=1, max_len=200)
+    return jsonify(auth_service.iniciar_sesion(correo, contrasena)), 200
 
 
-@router.post("/registro", response_model=TokenResponse, status_code=status.HTTP_201_CREATED, summary="Crear cuenta")
-def registro(datos: RegistroRequest):
-    return auth_service.registrar_usuario(datos)
+@bp.post("/registro")
+def registro():
+    datos = obtener_json_cuerpo()
+    nombre = texto_requerido(datos, "nombre_completo", "nombre_completo", min_len=2, max_len=120)
+    correo = texto_requerido(datos, "correo", "correo", min_len=3, max_len=120)
+    contrasena = texto_requerido(datos, "contrasena", "contrasena", min_len=8, max_len=200)
+    confirmar = texto_requerido(datos, "confirmar_contrasena", "confirmar_contrasena", min_len=8, max_len=200)
+    acepta = bool(datos.get("acepta_terminos", True))
+    return jsonify(auth_service.registrar_usuario(nombre, correo, contrasena, confirmar, acepta)), 201
 
 
-@router.post("/recuperar-contrasena", response_model=MensajeResponse, summary="Recuperar contraseña")
-def recuperar_contrasena(datos: RecuperarContrasenaRequest):
-    return auth_service.solicitar_recuperacion(datos)
+@bp.post("/recuperar-contrasena")
+def recuperar_contrasena():
+    datos = obtener_json_cuerpo()
+    correo = texto_requerido(datos, "correo", "correo", min_len=3, max_len=120)
+    return jsonify(auth_service.solicitar_recuperacion(correo)), 200
 
 
-@router.post("/cambiar-contrasena", response_model=MensajeResponse, summary="Cambiar contraseña")
-def cambiar_contrasena(
-    datos: CambiarContrasenaRequest,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return auth_service.cambiar_contrasena(espacio, datos)
+@bp.post("/cambiar-contrasena")
+def cambiar_contrasena():
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    actual = texto_requerido(datos, "contrasena_actual", "contrasena_actual", min_len=1, max_len=200)
+    nueva = texto_requerido(datos, "nueva_contrasena", "nueva_contrasena", min_len=8, max_len=200)
+    confirmar = texto_requerido(datos, "confirmar_contrasena", "confirmar_contrasena", min_len=8, max_len=200)
+    return jsonify(auth_service.cambiar_contrasena(user_id, actual, nueva, confirmar)), 200
 
 
-@router.post("/logout", response_model=MensajeResponse, summary="Cerrar sesión")
-def logout(token: Optional[str] = Depends(obtener_token_actual)):
-    return auth_service.cerrar_sesion(token or "")
+@bp.post("/logout")
+def logout():
+    token = obtener_token_actual() or ""
+    return jsonify(auth_service.cerrar_sesion(token)), 200

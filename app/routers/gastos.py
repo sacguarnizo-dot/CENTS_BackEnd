@@ -1,65 +1,91 @@
-"""Router de gastos."""
+"""Blueprint de gastos."""
 
-from typing import Literal, Optional
-from fastapi import APIRouter, Depends, Query, status
+from flask import Blueprint, jsonify, request
 
-from app.core.dependencias import obtener_espacio_actual
-from app.models.entidades import EspacioFinanciero
-from app.routers import respuesta_csv, respuesta_pdf
-from app.schemas.gasto import GastoCreate, GastoOut, GastosPaginadosOut, GastoUpdate
+from app.core.dependencias import obtener_usuario_actual_id
+from app.core.errores import (
+    ErrorAPI,
+    numero_valido,
+    obtener_json_cuerpo,
+    texto_opcional,
+    texto_requerido,
+)
+from app.routers import query_int, respuesta_csv, respuesta_pdf
 from app.services import gasto_service
 
-router = APIRouter(prefix="/gastos", tags=["Gastos"])
+bp = Blueprint("gastos", __name__, url_prefix="/gastos")
 
 
-@router.get("", response_model=GastosPaginadosOut, summary="Listar gastos con filtros y paginación")
-def listar_gastos(
-    busqueda: Optional[str] = Query(default=None, description="Texto en descripción o categoría"),
-    mes: Optional[str] = Query(default=None, description="Mes en formato AAAA-MM (ej. 2026-11)"),
-    categoria: Optional[str] = Query(default=None),
-    metodo: Optional[str] = Query(default=None),
-    pagina: int = Query(default=1, ge=1),
-    tamano: int = Query(default=10, ge=1, le=100),
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return gasto_service.listar_gastos(espacio, busqueda, mes, categoria, metodo, pagina, tamano)
+@bp.get("")
+def listar_gastos():
+    user_id = obtener_usuario_actual_id()
+    return jsonify(
+        gasto_service.listar_gastos(
+            user_id,
+            busqueda=request.args.get("busqueda"),
+            mes=request.args.get("mes"),
+            categoria=request.args.get("categoria"),
+            metodo=request.args.get("metodo"),
+            pagina=query_int("pagina", 1, minimo=1),
+            tamano=query_int("tamano", 10, minimo=1, maximo=100),
+        )
+    ), 200
 
 
-@router.get("/exportar", summary="Exportar historial de gastos en CSV o PDF")
-def exportar_gastos(
-    formato: Literal["csv", "pdf"] = Query(default="csv", description="Formato de exportación: csv o pdf"),
-    busqueda: Optional[str] = Query(default=None),
-    mes: Optional[str] = Query(default=None),
-    categoria: Optional[str] = Query(default=None),
-    metodo: Optional[str] = Query(default=None),
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
+@bp.get("/exportar")
+def exportar_gastos():
+    user_id = obtener_usuario_actual_id()
+    formato = request.args.get("formato", "csv").strip().lower()
+    busqueda = request.args.get("busqueda")
+    mes = request.args.get("mes")
+    categoria = request.args.get("categoria")
+    metodo = request.args.get("metodo")
     if formato == "pdf":
-        pdf_bytes = gasto_service.exportar_gastos_pdf(espacio, busqueda, mes, categoria, metodo)
-        return respuesta_pdf(pdf_bytes, "historial_gastos.pdf")
-    csv_texto = gasto_service.exportar_gastos_csv(espacio, busqueda, mes, categoria, metodo)
-    return respuesta_csv(csv_texto, "historial_gastos.csv")
+        return respuesta_pdf(
+            gasto_service.exportar_gastos_pdf(user_id, busqueda, mes, categoria, metodo),
+            "historial_gastos.pdf",
+        )
+    if formato != "csv":
+        raise ErrorAPI(422, "El parámetro 'formato' debe ser 'csv' o 'pdf'.")
+    return respuesta_csv(
+        gasto_service.exportar_gastos_csv(user_id, busqueda, mes, categoria, metodo),
+        "historial_gastos.csv",
+    )
 
 
-@router.get("/{gasto_id}", response_model=GastoOut, summary="Obtener un gasto por ID")
-def obtener_gasto(gasto_id: int, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return gasto_service.obtener_gasto(espacio, gasto_id)
+@bp.get("/<int:gasto_id>")
+def obtener_gasto(gasto_id: int):
+    user_id = obtener_usuario_actual_id()
+    return jsonify(gasto_service.obtener_gasto(user_id, gasto_id)), 200
 
 
-@router.post("", response_model=GastoOut, status_code=status.HTTP_201_CREATED, summary="Registrar nuevo gasto")
-def crear_gasto(datos: GastoCreate, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    return gasto_service.crear_gasto(espacio, datos)
+@bp.post("")
+def crear_gasto():
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    descripcion = texto_requerido(datos, "descripcion", "descripcion", 1, 200)
+    monto = numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    categoria = texto_opcional(datos, "categoria", "Alimentación", 60) or "Alimentación"
+    metodo = texto_opcional(datos, "metodo", "Tarjeta", 40) or "Tarjeta"
+    fecha = datos.get("fecha")
+    notas = texto_opcional(datos, "notas", "", 500)
+    comprobante = datos.get("comprobante")
+    return jsonify(
+        gasto_service.crear_gasto(user_id, descripcion, monto, categoria, metodo, fecha, notas, comprobante)
+    ), 201
 
 
-@router.put("/{gasto_id}", response_model=GastoOut, summary="Editar un gasto")
-def actualizar_gasto(
-    gasto_id: int,
-    datos: GastoUpdate,
-    espacio: EspacioFinanciero = Depends(obtener_espacio_actual),
-):
-    return gasto_service.actualizar_gasto(espacio, gasto_id, datos)
+@bp.put("/<int:gasto_id>")
+def actualizar_gasto(gasto_id: int):
+    user_id = obtener_usuario_actual_id()
+    datos = obtener_json_cuerpo()
+    if "monto" in datos and datos["monto"] is not None:
+        numero_valido(datos, "monto", "monto", mayor_que=0.0)
+    return jsonify(gasto_service.actualizar_gasto(user_id, gasto_id, datos)), 200
 
 
-@router.delete("/{gasto_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Eliminar un gasto")
-def eliminar_gasto(gasto_id: int, espacio: EspacioFinanciero = Depends(obtener_espacio_actual)):
-    gasto_service.eliminar_gasto(espacio, gasto_id)
+@bp.delete("/<int:gasto_id>")
+def eliminar_gasto(gasto_id: int):
+    user_id = obtener_usuario_actual_id()
+    gasto_service.eliminar_gasto(user_id, gasto_id)
+    return "", 204

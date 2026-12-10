@@ -1,11 +1,11 @@
 """Servicio de configuración: preferencias, notificaciones, seguridad y privacidad."""
 
-from app.models.entidades import EspacioFinanciero
-from app.schemas.configuracion import (
-    NotificacionesUpdate,
-    PreferenciasUpdate,
-    SeguridadUpdate,
-)
+from typing import Optional
+
+from app.core.errores import ErrorAPI
+from app.database import obtener_bd
+from app.models.entidades import IDIOMAS_SOPORTADOS, MONEDAS_SOPORTADAS, TEMAS_SOPORTADOS
+from app.repositories import sqlite_repo
 
 TERMINOS_CONDICIONES = [
     {"titulo": "1. Aceptación de los términos", "contenido": "Al crear una cuenta o utilizar CENTS, el usuario declara haber leído, comprendido y aceptado los presentes Términos y Condiciones. Si no está de acuerdo con alguna de sus disposiciones, deberá abstenerse de utilizar la aplicación."},
@@ -27,36 +27,94 @@ POLITICA_PRIVACIDAD = [
 ]
 
 
-def obtener_configuracion(espacio: EspacioFinanciero) -> dict:
+def _armar_configuracion(conn, user_id: str) -> dict:
+    usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+    if usuario is None:
+        raise ErrorAPI(404, "Usuario no encontrado.")
     return {
-        "moneda": espacio.usuario.moneda,
-        "idioma": espacio.usuario.idioma,
-        "tema": espacio.usuario.tema,
-        "notificaciones": dict(espacio.notificaciones),
-        "seguridad": dict(espacio.seguridad),
+        "moneda": usuario["moneda"],
+        "idioma": usuario["idioma"],
+        "tema": usuario["tema"],
+        "notificaciones": sqlite_repo.obtener_notificaciones(conn, user_id),
+        "seguridad": sqlite_repo.obtener_seguridad(conn, user_id),
     }
 
 
-def actualizar_preferencias(espacio: EspacioFinanciero, datos: PreferenciasUpdate) -> dict:
-    if datos.moneda is not None:
-        espacio.usuario.moneda = datos.moneda
-    if datos.idioma is not None:
-        espacio.usuario.idioma = datos.idioma
-    if datos.tema is not None:
-        espacio.usuario.tema = datos.tema
-    return obtener_configuracion(espacio)
+def obtener_configuracion(user_id: str) -> dict:
+    with obtener_bd() as conn:
+        return _armar_configuracion(conn, user_id)
 
 
-def actualizar_notificaciones(espacio: EspacioFinanciero, datos: NotificacionesUpdate) -> dict:
-    cambios = datos.model_dump(exclude_none=True)
-    espacio.notificaciones.update(cambios)
-    return dict(espacio.notificaciones)
+def actualizar_preferencias(
+    user_id: str,
+    moneda: Optional[str] = None,
+    idioma: Optional[str] = None,
+    tema: Optional[str] = None,
+) -> dict:
+    if moneda is not None and moneda not in MONEDAS_SOPORTADAS:
+        raise ErrorAPI(422, f"Moneda no soportada. Opciones: {', '.join(MONEDAS_SOPORTADAS)}.")
+    if idioma is not None and idioma not in IDIOMAS_SOPORTADOS:
+        raise ErrorAPI(422, f"Idioma no soportado. Opciones: {', '.join(IDIOMAS_SOPORTADOS)}.")
+    if tema is not None and tema not in TEMAS_SOPORTADOS:
+        raise ErrorAPI(422, f"Tema no soportado. Opciones: {', '.join(TEMAS_SOPORTADOS)}.")
+
+    with obtener_bd() as conn:
+        usuario = sqlite_repo.obtener_usuario_por_id(conn, user_id)
+        if usuario is None:
+            raise ErrorAPI(404, "Usuario no encontrado.")
+        conn.execute(
+            "UPDATE usuarios SET moneda = ?, idioma = ?, tema = ? WHERE id = ?",
+            (
+                moneda or usuario["moneda"],
+                idioma or usuario["idioma"],
+                tema or usuario["tema"],
+                user_id,
+            ),
+        )
+        return _armar_configuracion(conn, user_id)
 
 
-def actualizar_seguridad(espacio: EspacioFinanciero, datos: SeguridadUpdate) -> dict:
-    cambios = datos.model_dump(exclude_none=True)
-    espacio.seguridad.update(cambios)
-    return dict(espacio.seguridad)
+def actualizar_notificaciones(user_id: str, cambios: dict) -> dict:
+    campos_validos = ("general", "presupuesto", "pagos", "resumen", "consejos", "novedades")
+    with obtener_bd() as conn:
+        actual = sqlite_repo.obtener_notificaciones(conn, user_id)
+        for k in campos_validos:
+            if k in cambios and cambios[k] is not None:
+                actual[k] = bool(cambios[k])
+        conn.execute(
+            """
+            UPDATE configuraciones_notificacion
+            SET general = ?, presupuesto = ?, pagos = ?, resumen = ?, consejos = ?, novedades = ?
+            WHERE usuario_id = ?
+            """,
+            (
+                int(actual["general"]),
+                int(actual["presupuesto"]),
+                int(actual["pagos"]),
+                int(actual["resumen"]),
+                int(actual["consejos"]),
+                int(actual["novedades"]),
+                user_id,
+            ),
+        )
+        return actual
+
+
+def actualizar_seguridad(user_id: str, cambios: dict) -> dict:
+    with obtener_bd() as conn:
+        actual = sqlite_repo.obtener_seguridad(conn, user_id)
+        for k in ("dos_pasos", "alertas_acceso"):
+            if k in cambios and cambios[k] is not None:
+                actual[k] = bool(cambios[k])
+        conn.execute(
+            """
+            UPDATE configuraciones_seguridad
+            SET dos_pasos = ?, alertas_acceso = ?
+            WHERE usuario_id = ?
+            """,
+            (int(actual["dos_pasos"]), int(actual["alertas_acceso"]), user_id),
+        )
+        return actual
 
 
 def obtener_privacidad() -> dict:
