@@ -162,6 +162,17 @@ def calcular_iniciales(primer_nombre: str, apellido: str = "") -> str:
     return iniciales.upper() if iniciales else "U"
 
 
+def promedio_ultimos_30_dias(registros: Iterable[dict]) -> float:
+    """Suma de montos en los últimos 30 días dividida entre 30."""
+    hoy = date.today()
+    total = 0.0
+    for r in registros:
+        d = parsear_fecha(r.get("fecha"))
+        if d and 0 <= (hoy - d).days < 30:
+            total += float(r.get("monto", 0.0))
+    return round(total / 30.0, 2)
+
+
 def _texto_pdf(valor: Any) -> str:
     s = str(valor if valor is not None else "")
     s = (

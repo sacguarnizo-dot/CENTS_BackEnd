@@ -1,32 +1,29 @@
-"""Blueprint de categorías."""
+"""Blueprint de categorías de gastos (`/api/categorias`)."""
 
 from flask import Blueprint, jsonify
 
 from app.core.dependencias import obtener_usuario_actual_id
-from app.core.errores import numero_valido, obtener_json_cuerpo, texto_requerido
+from app.core.errores import obtener_json_cuerpo, texto_requerido
 from app.services import presupuesto_service
 
 bp = Blueprint("categorias", __name__, url_prefix="/categorias")
 
 
 @bp.get("")
-def listar_categorias():
-    user_id = obtener_usuario_actual_id()
-    return jsonify(presupuesto_service.listar_categorias(user_id)), 200
+def listar():
+    id_usuario = obtener_usuario_actual_id()
+    return jsonify(presupuesto_service.listar_categorias(id_usuario)), 200
 
 
 @bp.post("")
-def crear_categoria():
-    user_id = obtener_usuario_actual_id()
+def crear():
+    id_usuario = obtener_usuario_actual_id()
     datos = obtener_json_cuerpo()
-    nombre = texto_requerido(datos, "nombre", "nombre", 1, 60)
-    limite = 0.0
-    if "limite" in datos and datos["limite"] is not None:
-        limite = numero_valido(datos, "limite", "limite", mayor_que=0.0, permitir_cero=True)
-    return jsonify(presupuesto_service.crear_categoria(user_id, nombre, limite)), 201
+    nombre = texto_requerido(datos, "nombre", "nombre", min_len=1, max_len=80)
+    return jsonify(presupuesto_service.crear_categoria(id_usuario, nombre)), 201
 
 
-@bp.delete("/<string:nombre>")
-def eliminar_categoria(nombre: str):
-    user_id = obtener_usuario_actual_id()
-    return jsonify(presupuesto_service.eliminar_categoria(user_id, nombre)), 200
+@bp.delete("/<path:nombre>")
+def eliminar(nombre: str):
+    id_usuario = obtener_usuario_actual_id()
+    return jsonify(presupuesto_service.eliminar_categoria(id_usuario, nombre)), 200

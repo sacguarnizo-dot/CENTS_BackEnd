@@ -1,4 +1,4 @@
-"""Blueprint de autenticación (login, registro, recuperación y cambio de contraseña)."""
+"""Blueprint de autenticación y gestión de sesión."""
 
 from flask import Blueprint, jsonify
 
@@ -13,36 +13,47 @@ bp = Blueprint("auth", __name__, url_prefix="/auth")
 def login():
     datos = obtener_json_cuerpo()
     correo = texto_requerido(datos, "correo", "correo", min_len=3, max_len=120)
-    contrasena = texto_requerido(datos, "contrasena", "contrasena", min_len=1, max_len=200)
-    return jsonify(auth_service.iniciar_sesion(correo, contrasena)), 200
+    campo_clave = "clave" if datos.get("clave") is not None else "contrasena"
+    clave = texto_requerido(datos, campo_clave, "contraseña", min_len=1, max_len=200)
+    return jsonify(auth_service.iniciar_sesion(correo, clave)), 200
 
 
 @bp.post("/registro")
 def registro():
     datos = obtener_json_cuerpo()
-    nombre = texto_requerido(datos, "nombre_completo", "nombre_completo", min_len=2, max_len=120)
+    campo_nom = "nombre" if datos.get("nombre") is not None else "nombre_completo"
+    nombre = texto_requerido(datos, campo_nom, "nombre", min_len=2, max_len=120)
     correo = texto_requerido(datos, "correo", "correo", min_len=3, max_len=120)
-    contrasena = texto_requerido(datos, "contrasena", "contrasena", min_len=8, max_len=200)
-    confirmar = texto_requerido(datos, "confirmar_contrasena", "confirmar_contrasena", min_len=8, max_len=200)
-    acepta = bool(datos.get("acepta_terminos", True))
-    return jsonify(auth_service.registrar_usuario(nombre, correo, contrasena, confirmar, acepta)), 201
+    campo_clave = "clave" if datos.get("clave") is not None else "contrasena"
+    clave = texto_requerido(datos, campo_clave, "contraseña", min_len=8, max_len=200)
+    return jsonify(auth_service.registrar_usuario(nombre, correo, clave)), 201
 
 
+@bp.post("/recuperar")
 @bp.post("/recuperar-contrasena")
-def recuperar_contrasena():
+def recuperar():
     datos = obtener_json_cuerpo()
     correo = texto_requerido(datos, "correo", "correo", min_len=3, max_len=120)
-    return jsonify(auth_service.solicitar_recuperacion(correo)), 200
+    auth_service.solicitar_recuperacion(correo)
+    return "", 204
 
 
+@bp.get("/me")
+def usuario_actual():
+    id_usuario = obtener_usuario_actual_id()
+    return jsonify(auth_service.obtener_usuario_actual(id_usuario)), 200
+
+
+@bp.put("/clave")
 @bp.post("/cambiar-contrasena")
-def cambiar_contrasena():
-    user_id = obtener_usuario_actual_id()
+def cambiar_clave():
+    id_usuario = obtener_usuario_actual_id()
     datos = obtener_json_cuerpo()
-    actual = texto_requerido(datos, "contrasena_actual", "contrasena_actual", min_len=1, max_len=200)
-    nueva = texto_requerido(datos, "nueva_contrasena", "nueva_contrasena", min_len=8, max_len=200)
-    confirmar = texto_requerido(datos, "confirmar_contrasena", "confirmar_contrasena", min_len=8, max_len=200)
-    return jsonify(auth_service.cambiar_contrasena(user_id, actual, nueva, confirmar)), 200
+    c_act = "actual" if datos.get("actual") is not None else "contrasena_actual"
+    c_nva = "nueva" if datos.get("nueva") is not None else "nueva_contrasena"
+    actual = texto_requerido(datos, c_act, "contraseña actual", min_len=1, max_len=200)
+    nueva = texto_requerido(datos, c_nva, "nueva contraseña", min_len=8, max_len=200)
+    return jsonify(auth_service.cambiar_contrasena(id_usuario, actual, nueva)), 200
 
 
 @bp.post("/logout")

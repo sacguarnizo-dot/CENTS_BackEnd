@@ -1,36 +1,24 @@
-from typing import Optional
+"""Aplicación principal Flask del backend CENTS."""
+
 from flask import Blueprint, Flask, jsonify
 
 from app.core.config import config
 from app.core.errores import ErrorAPI
-from app.database import inicializar_bd
-from app.routers import (
-    auth,
-    categorias,
-    configuracion,
-    consejos,
-    dashboard,
-    gastos,
-    ingresos,
-    inversiones,
-    presupuestos,
-    usuario,
-)
+from app.repositories import reiniciar_repositorio
+from app.routers import auth, categorias, consejos, gastos, ingresos, inversiones, presupuestos, usuario
 
 
-def crear_app(ruta_bd: Optional[str] = None, sembrar_demo: bool = True) -> Flask:
-    """Crea y configura la aplicación Flask con SQLite."""
+def crear_app(sembrar_demo: bool = True) -> Flask:
+    """Crea y configura la aplicación Flask lista para conectar con SQLite cuando se requiera."""
     aplicacion = Flask(__name__)
     aplicacion.json.ensure_ascii = False  # type: ignore[attr-defined]
 
-    inicializar_bd(ruta_bd=ruta_bd, sembrar_demo=sembrar_demo)
+    reiniciar_repositorio(sembrar_demo=sembrar_demo)
 
     api_bp = Blueprint("api", __name__, url_prefix=config.prefijo_api)
     for sub_bp in (
         auth.bp,
         usuario.bp,
-        configuracion.bp,
-        dashboard.bp,
         gastos.bp,
         ingresos.bp,
         presupuestos.bp,
@@ -52,7 +40,8 @@ def crear_app(ruta_bd: Optional[str] = None, sembrar_demo: bool = True) -> Flask
             "mensaje": "Bienvenido al Backend de CENTS",
             "estado": "Servidor funcionando correctamente",
             "framework": "Flask",
-            "base_de_datos": "SQLite (local)",
+            "base_de_datos_conectada": config.conectar_bd,
+            "esquema_sqlite_listo": True,
             "prefijo_api": config.prefijo_api,
         }), 200
 
