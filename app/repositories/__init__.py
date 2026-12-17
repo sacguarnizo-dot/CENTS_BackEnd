@@ -1,11 +1,15 @@
-"""Repositorios del sistema CENTS (en memoria sobre el esquema SQLite listo para conectar)."""
+"""Repositorios del sistema CENTS (PostgreSQL `Cents_DB` o memoria para pruebas)."""
 
+from app.repositories.postgres_repo import RepositorioPostgreSQL
 from app.repositories.repositorio_esquema import RepositorioMemoriaEsquema
 
-repo = RepositorioMemoriaEsquema(sembrar_demo=True)
+repo = None
 
 
-def reiniciar_repositorio(sembrar_demo: bool = True) -> RepositorioMemoriaEsquema:
+def reiniciar_repositorio(sembrar_demo: bool = True, usar_bd: bool = True):
     global repo
-    repo = RepositorioMemoriaEsquema(sembrar_demo=sembrar_demo)
+    if usar_bd:
+        repo = RepositorioPostgreSQL(sembrar_demo=sembrar_demo)
+    else:
+        repo = RepositorioMemoriaEsquema(sembrar_demo=sembrar_demo)
     return repo

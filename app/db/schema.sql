@@ -1,126 +1,134 @@
-PRAGMA foreign_keys = ON;
+-- Esquema de Base de Datos de Cents - Prototipo (SQL / PostgreSQL)
 
-CREATE TABLE IF NOT EXISTS cuenta (
-    id_usuario INTEGER PRIMARY KEY AUTOINCREMENT,
-    nombre_completo TEXT NOT NULL,
-    correo_electronico TEXT UNIQUE NOT NULL,
-    contrasena TEXT NOT NULL,
-    fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE Cuenta (
+    id_usuario SERIAL PRIMARY KEY,
+    nombre_completo VARCHAR(50) NOT NULL,
+    correo_electronico VARCHAR(50) UNIQUE NOT NULL,
+    contrasena VARCHAR(255) NOT NULL,
+    fecha_registro TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS perfil (
-    id_perfil INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Perfil (
+    id_perfil SERIAL PRIMARY KEY,
     id_usuario INTEGER UNIQUE NOT NULL,
-    telefono TEXT,
+    telefono VARCHAR(20),
     foto TEXT,
-    moneda_principal TEXT NOT NULL DEFAULT 'USD',
-    idioma TEXT NOT NULL DEFAULT 'es',
-    tema_apariencia TEXT NOT NULL DEFAULT 'light' CHECK (tema_apariencia IN ('light', 'dark', 'system')),
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE
+    moneda_principal VARCHAR(5) NOT NULL DEFAULT 'USD',
+    idioma VARCHAR(5) NOT NULL DEFAULT 'es',
+    tema_apariencia VARCHAR(15) NOT NULL DEFAULT 'light',
+    CONSTRAINT fk_perfil_usuario
+        FOREIGN KEY (id_usuario) REFERENCES Cuenta(id_usuario)
+        ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS inversion_renta_variable (
-    id_inversion_rv INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Inversion_renta_variable (
+    id_inversion_rv SERIAL PRIMARY KEY,
     id_usuario INTEGER NOT NULL,
     fecha_operacion DATE NOT NULL,
-    accion TEXT NOT NULL,
-    ticker TEXT NOT NULL,
-    broker_entidad TEXT,
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
-    precio_unitario REAL NOT NULL CHECK (precio_unitario >= 0),
-    comision REAL NOT NULL DEFAULT 0 CHECK (comision >= 0),
-    costo_total REAL NOT NULL CHECK (costo_total >= 0),
-    estado TEXT NOT NULL DEFAULT 'ACTIVA' CHECK (estado IN ('ACTIVA', 'CERRADA', 'CANCELADA')),
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE
+    accion VARCHAR(80) NOT NULL,
+    ticker VARCHAR(10) NOT NULL,
+    broker_entidad VARCHAR(80),
+    cantidad DECIMAL(12, 4) NOT NULL,
+    precio_unitario DECIMAL(12, 2) NOT NULL,
+    comision DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    costo_total DECIMAL(12, 2) NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVA',
+    CONSTRAINT fk_inv_rv_usuario
+        FOREIGN KEY (id_usuario) REFERENCES Cuenta(id_usuario)
+        ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS inversion_renta_fija (
-    id_inversion_rf INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Inversion_renta_fija (
+    id_inversion_rf SERIAL PRIMARY KEY,
     id_usuario INTEGER NOT NULL,
     fecha_inicio DATE NOT NULL,
-    instrumento TEXT NOT NULL,
-    entidad TEXT NOT NULL,
-    plazo_dias INTEGER NOT NULL CHECK (plazo_dias > 0),
-    tasa_interes REAL NOT NULL CHECK (tasa_interes >= 0),
-    capital_invertido REAL NOT NULL CHECK (capital_invertido > 0),
-    comision REAL NOT NULL DEFAULT 0 CHECK (comision >= 0),
-    costo_operacion REAL NOT NULL CHECK (costo_operacion >= 0),
-    estado TEXT NOT NULL DEFAULT 'ACTIVA' CHECK (estado IN ('ACTIVA', 'VENCIDA', 'CANCELADA')),
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE
+    instrumento VARCHAR(80) NOT NULL,
+    entidad VARCHAR(80) NOT NULL,
+    plazo_dias INT NOT NULL,
+    tasa_interes DECIMAL(5, 2) NOT NULL,
+    capital_invertido DECIMAL(12, 2) NOT NULL,
+    comision DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    costo_operacion DECIMAL(12, 2) NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVA',
+    CONSTRAINT fk_inv_rf_usuario
+        FOREIGN KEY (id_usuario) REFERENCES Cuenta(id_usuario)
+        ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS categoria_ingresos (
-    id_cat_ing INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Categoria_ingresos (
+    id_cat_ing SERIAL PRIMARY KEY,
     id_usuario INTEGER NOT NULL,
-    nombre TEXT NOT NULL,
-    color TEXT,
-    UNIQUE (id_usuario, nombre),
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE
+    nombre VARCHAR(30) NOT NULL,
+    color VARCHAR(30),
+    CONSTRAINT uq_cat_ing_usuario_nombre UNIQUE (id_usuario, nombre),
+    CONSTRAINT fk_cat_ing_usuario
+        FOREIGN KEY (id_usuario) REFERENCES Cuenta(id_usuario)
+        ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS categoria_gastos (
-    id_cat_gas INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Categoria_gastos (
+    id_cat_gas SERIAL PRIMARY KEY,
     id_usuario INTEGER NOT NULL,
-    nombre TEXT NOT NULL,
-    color TEXT,
-    UNIQUE (id_usuario, nombre),
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE
+    nombre VARCHAR(30) NOT NULL,
+    color VARCHAR(30),
+    CONSTRAINT uq_cat_gas_usuario_nombre UNIQUE (id_usuario, nombre),
+    CONSTRAINT fk_cat_gas_usuario
+        FOREIGN KEY (id_usuario) REFERENCES Cuenta(id_usuario)
+        ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS transacciones_ingresos (
-    id_trans_ing INTEGER PRIMARY KEY AUTOINCREMENT,
-    id_usuario INTEGER NOT NULL,
+CREATE TABLE Transacciones_ingresos (
+    id_trans_ing SERIAL PRIMARY KEY,
     id_cat_ing INTEGER NOT NULL,
-    metodo_pago TEXT,
-    monto REAL NOT NULL CHECK (monto > 0),
-    descripcion TEXT,
+    metodo_pago_ing VARCHAR(20),
+    monto_ing DECIMAL(12, 2) NOT NULL,
+    descripcion_ing VARCHAR(40),
+    fecha_ing DATE NOT NULL,
+    nota_ing TEXT,
+    comprobante_ing TEXT,
+    CONSTRAINT fk_trans_ing_categoria
+        FOREIGN KEY (id_cat_ing) REFERENCES Categoria_ingresos(id_cat_ing)
+        ON DELETE RESTRICT
+);
+
+CREATE TABLE Transacciones_gastos (
+    id_trans_gas SERIAL PRIMARY KEY, -- En el diagrama aparece como id_trans_ing
+    id_cat_gas INTEGER NOT NULL,
+    metodo_pago VARCHAR(20),
+    monto DECIMAL(12, 2) NOT NULL,
+    descripcion VARCHAR(40),
     fecha DATE NOT NULL,
     nota TEXT,
     comprobante TEXT,
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE,
-    FOREIGN KEY (id_cat_ing) REFERENCES categoria_ingresos(id_cat_ing) ON DELETE NO ACTION
+    CONSTRAINT fk_trans_gas_categoria
+        FOREIGN KEY (id_cat_gas) REFERENCES Categoria_gastos(id_cat_gas)
+        ON DELETE RESTRICT
 );
 
-CREATE TABLE IF NOT EXISTS transacciones_gastos (
-    id_trans_gas INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Presupuestos (
+    id_presupuesto SERIAL PRIMARY KEY,
     id_usuario INTEGER NOT NULL,
-    id_cat_gas INTEGER NOT NULL,
-    metodo_pago TEXT,
-    monto REAL NOT NULL CHECK (monto > 0),
-    descripcion TEXT,
-    fecha DATE NOT NULL,
-    nota TEXT,
-    comprobante TEXT,
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE,
-    FOREIGN KEY (id_cat_gas) REFERENCES categoria_gastos(id_cat_gas) ON DELETE NO ACTION
-);
-
-CREATE TABLE IF NOT EXISTS presupuestos (
-    id_presupuesto INTEGER PRIMARY KEY AUTOINCREMENT,
-    id_usuario INTEGER NOT NULL,
-    id_cat_gas INTEGER NOT NULL,
-    nombre TEXT NOT NULL,
-    monto_limite REAL NOT NULL CHECK (monto_limite > 0),
-    periodo TEXT NOT NULL DEFAULT 'MENSUAL' CHECK (periodo IN ('SEMANAL', 'QUINCENAL', 'MENSUAL', 'ANUAL')),
+    id_cat_gas INT UNIQUE NOT NULL,
+    nombre VARCHAR(40) NOT NULL,
+    monto_limite DECIMAL(12, 2) NOT NULL,
+    periodo VARCHAR(20) NOT NULL DEFAULT 'MENSUAL',
     mes_inicio DATE NOT NULL,
-    descripcion TEXT,
-    FOREIGN KEY (id_usuario) REFERENCES cuenta(id_usuario) ON DELETE CASCADE,
-    FOREIGN KEY (id_cat_gas) REFERENCES categoria_gastos(id_cat_gas) ON DELETE CASCADE
+    descripcion_pre TEXT,
+    CONSTRAINT fk_presupuestos_usuario
+        FOREIGN KEY (id_usuario) REFERENCES Cuenta(id_usuario)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_presupuestos_categoria
+        FOREIGN KEY (id_cat_gas) REFERENCES Categoria_gastos(id_cat_gas)
+        ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS consejo_financiero (
-    id_consejo INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE Consejo_financiero (
+    id_consejo SERIAL PRIMARY KEY,
     id_cat_gas INTEGER,
-    titulo TEXT NOT NULL,
+    titulo VARCHAR(80) NOT NULL,
     contenido TEXT NOT NULL,
-    activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
-    FOREIGN KEY (id_cat_gas) REFERENCES categoria_gastos(id_cat_gas) ON DELETE SET NULL
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT fk_consejo_categoria
+        FOREIGN KEY (id_cat_gas) REFERENCES Categoria_gastos(id_cat_gas)
+        ON DELETE SET NULL
 );
-
-CREATE INDEX IF NOT EXISTS idx_inv_rv_usuario ON inversion_renta_variable(id_usuario);
-CREATE INDEX IF NOT EXISTS idx_inv_rf_usuario ON inversion_renta_fija(id_usuario);
-CREATE INDEX IF NOT EXISTS idx_trans_ing_usuario_fecha ON transacciones_ingresos(id_usuario, fecha);
-CREATE INDEX IF NOT EXISTS idx_trans_ing_cat ON transacciones_ingresos(id_cat_ing);
-CREATE INDEX IF NOT EXISTS idx_trans_gas_usuario_fecha ON transacciones_gastos(id_usuario, fecha);
-CREATE INDEX IF NOT EXISTS idx_trans_gas_cat ON transacciones_gastos(id_cat_gas);
-CREATE INDEX IF NOT EXISTS idx_presupuestos_usuario ON presupuestos(id_usuario, id_cat_gas);

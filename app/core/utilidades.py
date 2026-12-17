@@ -36,6 +36,8 @@ for _i, _ing in enumerate(
 
 def parsear_fecha(texto: Any) -> Optional[date]:
     """Convierte '01 Nov 2026', '01/11/2026', '1-11-2026' o '2026-11-01' en date."""
+    if isinstance(texto, datetime):
+        return texto.date()
     if isinstance(texto, date):
         return texto
     if not texto:

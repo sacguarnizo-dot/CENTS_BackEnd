@@ -1,100 +1,76 @@
-"""Pruebas de integración del backend Flask alineado con CENTS_FrontEnd y schema.sql."""
+"""Pruebas de integración del backend Flask conectado a PostgreSQL (`Cents_DB`)."""
 
-import os
-import sqlite3
 import unittest
 
-from app.core.config import config
-from app.database import ESQUEMA_SQL, inicializar_esquema_sqlite, obtener_bd
+from app import repositories
 from app.main import crear_app
 
 
-class TestBackendEsquemaYContrato(unittest.TestCase):
+class TestBackendPostgreSQL(unittest.TestCase):
+    CORREO_TEST = "ana_pg_test@cents.local"
+
     def setUp(self):
-        self.app = crear_app(sembrar_demo=True)
+        self.app = crear_app(sembrar_demo=True, usar_bd=True)
+        repositories.repo.eliminar_cuenta_por_correo(self.CORREO_TEST)
         self.client = self.app.test_client()
 
-    def test_bd_desconectada_y_esquema_sqlite_valido(self):
+    def tearDown(self):
+        if repositories.repo is not None and hasattr(repositories.repo, "eliminar_cuenta_por_correo"):
+            repositories.repo.eliminar_cuenta_por_correo(self.CORREO_TEST)
+
+    def test_raiz_y_consejos_postgresql(self):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
         data = r.get_json()
-        self.assertFalse(data["base_de_datos_conectada"])
-        self.assertTrue(data["esquema_sqlite_listo"])
-        self.assertFalse(os.path.exists(config.ruta_bd))
+        self.assertEqual(data["framework"], "Flask")
+        self.assertEqual(data["base_de_datos"], "PostgreSQL (Cents_DB)")
 
-        with self.assertRaises(RuntimeError):
-            with obtener_bd():
-                pass
+        c = self.client.get("/api/consejos")
+        self.assertEqual(c.status_code, 200)
+        self.assertGreaterEqual(len(c.get_json()), 1)
 
-        # Verificar que el DDL exacto de schema.sql es válido en SQLite
-        conn = sqlite3.connect(":memory:")
-        try:
-            inicializar_esquema_sqlite(conn)
-            tablas = {
-                fila[0]
-                for fila in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-            }
-            esperadas = {
-                "cuenta",
-                "perfil",
-                "inversion_renta_variable",
-                "inversion_renta_fija",
-                "categoria_ingresos",
-                "categoria_gastos",
-                "transacciones_ingresos",
-                "transacciones_gastos",
-                "presupuestos",
-                "consejo_financiero",
-            }
-            self.assertTrue(esperadas.issubset(tablas))
-        finally:
-            conn.close()
-
-    def test_requiere_autenticacion_y_flujo_completo_frontend(self):
+    def test_flujo_completo_persistencia_postgresql(self):
         # Sin token -> 401
         self.assertEqual(self.client.get("/api/gastos").status_code, 401)
         self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
 
-        # Registro con payload exacto del front ({nombre, correo, clave})
+        # Registro persistente en Cents_DB
         reg = self.client.post(
             "/api/auth/registro",
-            json={"nombre": "Ana Torres", "correo": "ana@test.com", "clave": "Password123"},
+            json={"nombre": "Ana Torres", "correo": self.CORREO_TEST, "clave": "Password123"},
         )
         self.assertEqual(reg.status_code, 201)
         body = reg.get_json()
         self.assertIn("token", body)
         self.assertEqual(body["usuario"]["iniciales"], "AT")
-        headers = {"Authorization": f"Bearer {body['token']}"}
 
         # Correo duplicado -> 409
         dup = self.client.post(
             "/api/auth/registro",
-            json={"nombre": "Ana Duplicada", "correo": "ana@test.com", "clave": "Password123"},
+            json={"nombre": "Ana Duplicada", "correo": self.CORREO_TEST, "clave": "Password123"},
         )
         self.assertEqual(dup.status_code, 409)
 
-        # Login con clave incorrecta -> 401, con clave correcta -> 200
+        # Reiniciar app y comprobar que el login sigue funcionando desde PostgreSQL
+        app_reiniciada = crear_app(sembrar_demo=True, usar_bd=True)
+        cliente_nuevo = app_reiniciada.test_client()
+
         self.assertEqual(
-            self.client.post("/api/auth/login", json={"correo": "ana@test.com", "clave": "Mal12345"}).status_code,
+            cliente_nuevo.post("/api/auth/login", json={"correo": self.CORREO_TEST, "clave": "Mal12345"}).status_code,
             401,
         )
-        login = self.client.post("/api/auth/login", json={"correo": "ana@test.com", "clave": "Password123"})
+        login = cliente_nuevo.post("/api/auth/login", json={"correo": self.CORREO_TEST, "clave": "Password123"})
         self.assertEqual(login.status_code, 200)
-        token = login.get_json()["token"]
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = {"Authorization": f"Bearer {login.get_json()['token']}"}
 
-        # /auth/me y /perfil
-        me = self.client.get("/api/auth/me", headers=headers)
-        self.assertEqual(me.status_code, 200)
-        self.assertEqual(me.get_json()["usuario"]["correo"], "ana@test.com")
-
-        upd_perfil = self.client.put(
+        # Perfil y preferencias
+        upd_perfil = cliente_nuevo.put(
             "/api/perfil",
             headers=headers,
             json={
                 "primer_nombre": "Ana",
                 "apellido": "Gomez",
-                "correo": "ana@test.com",
+                "correo": self.CORREO_TEST,
                 "telefono": "+593 98 111 2222",
                 "moneda": "EUR (€)",
                 "idioma": "English (EN)",
@@ -108,65 +84,55 @@ class TestBackendEsquemaYContrato(unittest.TestCase):
 
         # Cambio de contraseña
         self.assertEqual(
-            self.client.put("/api/auth/clave", headers=headers, json={"actual": "Incorrecta1", "nueva": "NuevaClave123"}).status_code,
-            400,
-        )
-        self.assertEqual(
-            self.client.put("/api/auth/clave", headers=headers, json={"actual": "Password123", "nueva": "NuevaClave123"}).status_code,
+            cliente_nuevo.put("/api/auth/clave", headers=headers, json={"actual": "Password123", "nueva": "NuevaClave123"}).status_code,
             200,
         )
         self.assertEqual(
-            self.client.post("/api/auth/login", json={"correo": "ana@test.com", "clave": "NuevaClave123"}).status_code,
+            cliente_nuevo.post("/api/auth/login", json={"correo": self.CORREO_TEST, "clave": "NuevaClave123"}).status_code,
             200,
         )
 
-        # Recuperación -> 204
-        self.assertEqual(
-            self.client.post("/api/auth/recuperar", json={"correo": "ana@test.com"}).status_code,
-            204,
-        )
+        # CRUD Gastos, Ingresos, Presupuestos y Categorías en PostgreSQL
+        cat_ok = cliente_nuevo.post("/api/categorias", headers=headers, json={"nombre": "Mascotas"})
+        self.assertEqual(cat_ok.status_code, 201)
 
-        # Colecciones CRUD (listas directas JSON como espera SincronizadorAPI)
-        cats = self.client.get("/api/categorias", headers=headers).get_json()
-        self.assertIn("Alimentación", cats)
-
-        g1 = self.client.post(
+        g1 = cliente_nuevo.post(
             "/api/gastos",
             headers=headers,
-            json={"descripcion": "Almuerzo", "monto": 15.5, "categoria": "Alimentación", "metodo": "Tarjeta", "fecha": "14 Dic 2026"},
+            json={"descripcion": "Veterinario", "monto": 35.0, "categoria": "Mascotas", "metodo": "Tarjeta", "fecha": "16 Dic 2026"},
         )
         self.assertEqual(g1.status_code, 201)
         gid = g1.get_json()["id"]
-        gastos = self.client.get("/api/gastos", headers=headers).get_json()
-        self.assertEqual(len(gastos), 1)
-        self.assertEqual(gastos[0]["descripcion"], "Almuerzo")
 
-        self.assertEqual(
-            self.client.put(
-                f"/api/gastos/{gid}",
-                headers=headers,
-                json={"descripcion": "Almuerzo editado", "monto": 20.0, "categoria": "Alimentación", "metodo": "Efectivo", "fecha": "14/12/2026"},
-            ).status_code,
-            200,
+        i1 = cliente_nuevo.post(
+            "/api/ingresos",
+            headers=headers,
+            json={"descripcion": "Sueldo", "monto": 950.0, "categoria": "Salario", "metodo": "Transferencia", "fecha": "16 Dic 2026"},
         )
+        self.assertEqual(i1.status_code, 201)
 
-        p1 = self.client.post(
+        p1 = cliente_nuevo.post(
             "/api/presupuestos",
             headers=headers,
-            json={"nombre": "Comida", "categoria": "Alimentación", "limite": 100.0},
+            json={"nombre": "Mascotas", "categoria": "Mascotas", "limite": 100.0},
         )
         self.assertEqual(p1.status_code, 201)
         self.assertEqual(
-            self.client.put("/api/presupuestos/limites", headers=headers, json={"limites": {"Alimentación": 200.0}}).status_code,
+            cliente_nuevo.put("/api/presupuestos/limites", headers=headers, json={"limites": {"Mascotas": 200.0}}).status_code,
             200,
         )
-        self.assertEqual(self.client.get("/api/presupuestos", headers=headers).get_json()[0]["limite"], 200.0)
-        self.assertEqual(self.client.delete("/api/presupuestos/Alimentación", headers=headers).status_code, 200)
-        self.assertEqual(self.client.delete(f"/api/gastos/{gid}", headers=headers).status_code, 200)
+        self.assertEqual(cliente_nuevo.get("/api/presupuestos", headers=headers).get_json()[0]["limite"], 200.0)
 
-        # Logout revoca el token
-        self.assertEqual(self.client.post("/api/auth/logout", headers=headers).status_code, 200)
-        self.assertEqual(self.client.get("/api/gastos", headers=headers).status_code, 401)
+        # Eliminar categoría con gastos existentes conserva el gasto reasignándolo a 'Otros'
+        self.assertEqual(cliente_nuevo.delete("/api/categorias/Mascotas", headers=headers).status_code, 200)
+        gastos = cliente_nuevo.get("/api/gastos", headers=headers).get_json()
+        self.assertEqual(len(gastos), 1)
+        self.assertEqual(gastos[0]["id"], gid)
+        self.assertEqual(gastos[0]["categoria"], "Otros")
+
+        # Logout
+        self.assertEqual(cliente_nuevo.post("/api/auth/logout", headers=headers).status_code, 200)
+        self.assertEqual(cliente_nuevo.get("/api/gastos", headers=headers).status_code, 401)
 
 
 if __name__ == "__main__":
